@@ -39,6 +39,9 @@ Point `LIFEMEM_HOME` at another directory (for example in a shell alias or a per
 **Why is there no update/delete tool for events and notes?**
 Events are an append-only timeline by design. Notes can be replaced with `add_note(..., note_id=…)`. Facts are superseded or retracted, never overwritten. Hard deletion is deliberately a human CLI action (`purge`).
 
+**Can Lifemem read my doctor's PDFs — referrals (beutaló), lab results, prescriptions, receipts?**
+Not yet. Health document support is planned for **v0.5**: local PDF text extraction with Hungarian OCR fallback, filtering, categorisation, reminders, lab trends and visit-prep summaries. Everything will be stored as `health` records — withheld from AI clients by default, processed locally only, with identifiers masked in AI outputs. Design, privacy rules, phases and open questions: [health.md](health.md).
+
 **Does it work on Windows or Linux?**
 Yes; the code is pure Python + stdlib SQLite. CI runs the test suite on the latest Ubuntu with Python 3.14 (the project supports Python 3.12+; locally the suite was also run on 3.12 and macOS). Claude Desktop's config path is resolved per platform; on Windows `~/.lifemem` lives in your user profile.
 

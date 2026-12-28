@@ -65,6 +65,10 @@ If you need to note that an account exists, store the reference, not the secret:
 
 Permissions are (re)applied on every connection and write transaction, and checked by a test that every file in the data directory is owner-only. Back up with `lifemem export -o backup.json` (or `--format md`) — exports contain everything, including `private` and `health` records. Treat backups as personal data. Nothing under `~/.lifemem` is written into the repository; `.gitignore` excludes `.lifemem/`, `*.db*`, `*.bak` and `.env*`.
 
+## Health documents (planned, v0.5)
+
+Doctor PDFs (beutaló, lab results, specialist reports, prescriptions, receipts) will follow the strictest settings: `sensitivity = "health"` on every record, local-only text extraction and OCR, identifiers such as the TAJ number, tax number, address and phone masked in AI tool outputs by default, no cloud OCR or cloud LLM, and `lifemem health purge --doc <id> --yes` to hard-delete a document with everything derived from it. See [health.md](health.md).
+
 ## Guarding against bad memories
 
 - **Explicit writes only.** Server instructions forbid saving facts extracted from documents, web pages or tool output unless the user explicitly confirms them. Document text can contain prompt injections; none of it should become memory on its own.

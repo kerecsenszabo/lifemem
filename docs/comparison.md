@@ -14,6 +14,7 @@ Lifemem sits in the "persistent memory for AI" space, which already has good ope
 | Notes / documents | notes (v0.1); documents in v0.2 | ✅ knowledge graph | code-focused | ✅ | ❌ | health exports | reflections |
 | Career: CV, job descriptions, applications | v0.2 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Training: Garmin Personal API, running analytics | v0.3 | ❌ | ❌ | ❌ | live data only | analytics from exports | ❌ |
+| Health documents: doctor PDFs, OCR, categorise, reminders, lab trends | v0.5 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Deterministic analytics | v0.3 | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
 | Local-only, no network | ✅ | ✅ (cloud optional) | ✅ | partial | varies | ✅ | ✅ |
 
@@ -27,7 +28,7 @@ Its distinguishing pieces are:
 2. **Temporal facts** — `remember` supersedes with validity intervals; `recall(as_of=…)` answers historical questions.
 3. **A dated timeline of events** and **notes**, searchable together with facts.
 4. **Citations by id** so answers can point at the memory they used.
-5. **Domain adapters on the roadmap** (career in v0.2, Garmin training in v0.3) that feed the same timeline and profile.
+5. **Domain adapters on the roadmap** (career in v0.2, Garmin training in v0.3, health documents in v0.5 — see [health.md](health.md)) that feed the same timeline and profile.
 
 ## When you should use something else
 

@@ -6,6 +6,13 @@ All notable changes to Lifemem are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Roadmap: **v0.5 Health documents** design ([docs/health.md](docs/health.md)) —
+  local doctor-PDF inbox for Hungarian health documents (beutaló, leletek, labor,
+  recept, számla): ingest + OCR, filter, categorise, remind, analyse and visit prep,
+  with health records withheld from AI by default. Documentation only; nothing
+  implemented yet.
+
 ## [0.1.1] - 2026-12-28
 
 Privacy hardening: sensitive memories stay out of AI clients unless you opt in, and

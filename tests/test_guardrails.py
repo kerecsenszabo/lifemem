@@ -89,8 +89,13 @@ def test_licence_packaging_and_core_docs_exist():
         "faq",
         "comparison",
         "deploy",
+        "health",
     ):
         assert (ROOT / "docs" / f"{doc}.md").exists(), doc
+    health_doc = (ROOT / "docs" / "health.md").read_text(encoding="utf-8")
+    for needle in ("v0.5", "Beutaló", "TAJ", "LIFEMEM_EXPOSE_SENSITIVITY", "not a medical device"):
+        assert needle in health_doc, needle
+    assert "Health documents" in (ROOT / "README.md").read_text(encoding="utf-8")
     privacy_doc = (ROOT / "docs" / "privacy.md").read_text(encoding="utf-8")
     for needle in ("LIFEMEM_EXPOSE_SENSITIVITY", "secret_detected", "withheld", "privacy_scan.py"):
         assert needle in privacy_doc, needle

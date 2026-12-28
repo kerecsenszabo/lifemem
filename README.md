@@ -144,15 +144,17 @@ MCP is the only interface, so the client and model are interchangeable. **v0.1 s
 | Version | Theme | Highlights |
 |---|---|---|
 | **v0.1** ✅ | **Memory** | Facts with history, timeline, notes, recall, MCP server, CLI, demo, connect, docs |
-| v0.2 | **Career** | Read your CV JSON (read-only), job descriptions, tailored CV reports, applications timeline, cited `search_kb` |
+| v0.2 | **Career** | Read your CV JSON (read-only), job descriptions, tailored CV reports, applications timeline, cited `search_kb`; adds the shared documents layer (pages + citations) reused by v0.5 |
 | v0.3 | **Training** | Garmin Personal API adapter (e.g. Forerunner 965), FIT/JSON import, activities + wellness, deterministic running analytics |
 | v0.4 | **Anywhere** | Remote Streamable HTTP + auth for ChatGPT (incl. iOS) and claude.ai, Docker + deploy recipes, encrypted backup |
+| v0.5 | **Health documents** | Local doctor-PDF inbox: ingest + OCR, filter, categorise (beutaló, lelet, labor, recept…), reminders, lab trends and visit prep — health records withheld from AI by default ([design](docs/health.md)) |
 
 ## Documentation
 
 - [Quickstart](docs/quickstart.md) · [Tools reference](docs/tools.md) · [Data model](docs/data-model.md)
 - [Privacy & security](docs/privacy.md) · [Architecture](docs/architecture.md) · [FAQ](docs/faq.md)
 - [Comparison with other memory MCPs](docs/comparison.md) · [Deploying & mobile clients](docs/deploy.md)
+- [Health documents roadmap (v0.5)](docs/health.md)
 - [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Transparency](TRANSPARENCY.md)
 
 ## Transparency
