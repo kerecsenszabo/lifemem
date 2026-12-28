@@ -149,7 +149,13 @@ MCP is the only interface, so the client and model are interchangeable. **v0.1 s
 - [Quickstart](docs/quickstart.md) · [Tools reference](docs/tools.md) · [Data model](docs/data-model.md)
 - [Privacy & security](docs/privacy.md) · [Architecture](docs/architecture.md) · [FAQ](docs/faq.md)
 - [Comparison with other memory MCPs](docs/comparison.md) · [Deploying & mobile clients](docs/deploy.md)
-- [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md)
+- [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Transparency](TRANSPARENCY.md)
+
+## Transparency
+
+Lifemem v0.1.0 was designed and built by Kerecsen Szabó with an AI coding agent — **OpenCode running DeepSeek V4.1 Flash** (`deepseek-v4.1-flash:1214` via Ollama Cloud) — in a single session on 2026-12-28. The agent wrote the code, tests and docs under the maintainer's direction; product decisions (name, licence, scope, privacy stance) are the human's.
+
+[TRANSPARENCY.md](TRANSPARENCY.md) records who did what, the pinned toolchain, what was verified and what was not, and every external source consulted during research.
 
 ## Development
 

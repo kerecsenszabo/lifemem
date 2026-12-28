@@ -89,3 +89,22 @@ def test_licence_packaging_and_core_docs_exist():
 
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "pytest" in workflow and "ruff" in workflow
+
+
+def test_transparency_disclosure_is_present():
+    transparency = (ROOT / "TRANSPARENCY.md").read_text(encoding="utf-8")
+    for needle in (
+        "OpenCode",
+        "DeepSeek V4.1 Flash",
+        "deepseek-v4.1-flash:1214",
+        "Ollama Cloud",
+        "What was verified",
+        "Not yet verified",
+        "Sources consulted",
+    ):
+        assert needle in transparency, needle
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "## Transparency" in readme
+    assert "DeepSeek V4.1 Flash" in readme
+    assert "TRANSPARENCY.md" in readme

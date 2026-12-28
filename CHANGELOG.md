@@ -26,6 +26,9 @@ First public release: the **Memory** milestone.
 - No telemetry, no network calls, no LLM SDK inside the server.
 - Documentation: quickstart, tools reference, data model, privacy, architecture, FAQ,
   comparison and deploy notes.
+- Transparency and build provenance page (`TRANSPARENCY.md`): who did what, the AI
+  coding agent and model used (OpenCode + DeepSeek V4.1 Flash), toolchain versions,
+  verification status and sources consulted.
 
 [Unreleased]: https://github.com/kerecsenszabo/lifemem/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/kerecsenszabo/lifemem/releases/tag/v0.1.0
