@@ -132,8 +132,9 @@ def connect(home: Path) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout = 5000")
     with contextlib.suppress(sqlite3.DatabaseError):
         conn.execute("PRAGMA journal_mode = WAL")
-    harden_file(path)
+    harden_db_files(home)
     migrate(conn)
+    harden_db_files(home)
     return conn
 
 
@@ -153,6 +154,15 @@ def migrate(conn: sqlite3.Connection) -> None:
     raise RuntimeError(
         f"No migration path from Lifemem database schema v{version} to v{SCHEMA_VERSION}."
     )
+
+
+def harden_db_files(home: Path) -> None:
+    """Keep the database and its SQLite sidecar files owner-only (0600)."""
+    base = db_path(home)
+    for suffix in ("", "-wal", "-shm", "-journal"):
+        candidate = base.with_name(base.name + suffix)
+        if candidate.exists():
+            harden_file(candidate)
 
 
 def bump(conn: sqlite3.Connection, name: str) -> None:

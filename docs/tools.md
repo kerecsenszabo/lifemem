@@ -8,7 +8,9 @@ All tools return a JSON object. Success responses include `"ok": true`; validati
 {"ok": false, "error": {"code": "not_found", "message": "no active fact with key 'device.watch'"}}
 ```
 
-Error codes: `invalid_key`, `invalid_argument`, `not_found`, `too_large`, `core_limit`.
+Error codes: `invalid_key`, `invalid_argument`, `not_found`, `too_large`, `core_limit`, `secret_detected`.
+
+**Privacy filtering applies to every tool result.** `get_profile`, `recall`, the `lifemem://profile` resource and the counts in it only include records whose `sensitivity` is in the server's exposure allowlist, `LIFEMEM_EXPOSE_SENSITIVITY` (default: `normal`; set e.g. `normal,private`, or `all` to let AI read everything). Values that look like credentials are refused with `secret_detected` and nothing is written. See [privacy.md](privacy.md).
 
 ## `get_profile`
 
@@ -19,7 +21,7 @@ Return the user's core profile — the small, stable facts they want every AI to
 | `domains` | `string[]` | all | Filter, e.g. `["fitness", "goal"]` |
 | `include_all` | `bool` | `false` | Include non-core active facts too (use sparingly; `recall` is for lookups) |
 
-Returns `{ok, facts: [{id, key, value, domain, core, sensitivity, valid_from, source, source_note}], count}`.
+Returns `{ok, facts: [{id, key, value, domain, core, sensitivity, valid_from, source, source_note}], count}`. Facts with a sensitivity outside the exposure allowlist are omitted (default: only `normal`).
 
 Annotation: read-only.
 
@@ -33,8 +35,10 @@ Save a durable fact, or supersede the existing value for that key.
 | `value` | any JSON | required | String, number, bool, list or small object; serialized ≤ 2000 chars (≤ 200 when `core=true`) |
 | `domain` | `string` | `general` | Suggested: `identity`, `career`, `fitness`, `health`, `preference`, `goal`, `general` |
 | `core` | `bool` | `false` | Show in every session's `get_profile()`; max 60 active core facts |
-| `sensitivity` | `string` | `normal` | `normal`, `private` or `health` |
+| `sensitivity` | `string` | `normal` | `normal`, `private` or `health`. Private/health facts are hidden from AI tools by default (see [privacy.md](privacy.md)) |
 | `source_note` | `string?` | null | Provenance note (≤ 300 chars) |
+
+Values, `source_note` and other text are screened for credential shapes first; a match returns `secret_detected` and writes nothing.
 
 Returns `{ok, status, key, fact_id, value, valid_from, old_value?, note?}` where status is:
 
@@ -69,7 +73,9 @@ Search facts, timeline events and notes. Uses SQLite FTS5 (porter stemming, OR o
 | `as_of` | `string?` | — | ISO date (`YYYY-MM-DD`, end of that day) or timestamp. Facts are filtered by temporal validity: `valid_from <= as_of < valid_to` |
 | `limit` | `int` | 10 | 1–25 |
 
-Each hit: `{type, id, title, text, domain, date, source, score, status?}` — `status` appears on facts (`active`, `superseded`, `retracted`). `title` is the key for facts, the title for events and notes. `date` is `valid_from` (fact), `occurred_at` (event) or `updated_at` (note).
+Each hit: `{type, id, title, text, domain, date, source, score, status?}` — `status` appears on facts (`active`, `superseded`, `retracted`). `title` is the key for facts, the title for events and notes. `date` is `valid_from` (fact), `occurred_at` (event) or `updated_at` (note). Hits whose `sensitivity` is outside the exposure allowlist are filtered out before ranking; withheld records leave no trace in the response.
+
+Withheld records never influence the answer: the server instructions tell the model to say it does not have the information in this session rather than guess.
 
 Annotation: read-only.
 

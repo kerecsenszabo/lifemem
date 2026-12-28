@@ -20,7 +20,7 @@ ID_RE = re.compile(r"^(f|ev|n)_\d{8}T\d{6}_[0-9a-f]{6}$")
 def test_remember_creates_fact_with_id_timestamp_and_source(memory):
     result = memory.remember(
         "device.watch",
-        "Garmin Forerunner 570",
+        "Garmin Forerunner 965",
         domain="fitness",
         core=True,
         source_note="told in chat",
@@ -37,7 +37,7 @@ def test_remember_creates_fact_with_id_timestamp_and_source(memory):
     assert fact == {
         "id": result["fact_id"],
         "key": "device.watch",
-        "value": "Garmin Forerunner 570",
+        "value": "Garmin Forerunner 965",
         "domain": "fitness",
         "core": True,
         "sensitivity": "normal",
@@ -64,8 +64,8 @@ def test_get_profile_hides_non_core_facts_unless_include_all(memory):
 
 
 def test_remember_same_value_is_unchanged(memory):
-    first = memory.remember("device.watch", "Garmin Forerunner 570", core=True)
-    second = memory.remember("device.watch", "Garmin Forerunner 570", core=True)
+    first = memory.remember("device.watch", "Garmin Forerunner 965", core=True)
+    second = memory.remember("device.watch", "Garmin Forerunner 965", core=True)
     assert second["status"] == "unchanged"
     assert second["fact_id"] == first["fact_id"]
     assert memory.counts()["active_facts"] == 1
@@ -74,11 +74,11 @@ def test_remember_same_value_is_unchanged(memory):
 
 def test_remember_supersedes_and_preserves_history(memory):
     first = memory.remember("device.watch", "Garmin Forerunner 265", domain="fitness", core=True)
-    second = memory.remember("device.watch", "Garmin Forerunner 570", domain="fitness", core=True)
+    second = memory.remember("device.watch", "Garmin Forerunner 965", domain="fitness", core=True)
 
     assert second["status"] == "updated"
     assert second["old_value"] == "Garmin Forerunner 265"
-    assert "Garmin Forerunner 570" in second["note"]
+    assert "Garmin Forerunner 965" in second["note"]
     assert second["fact_id"] != first["fact_id"]
 
     rows = memory.list_facts(include_history=True)
@@ -88,7 +88,7 @@ def test_remember_supersedes_and_preserves_history(memory):
     assert old["valid_to"] == second["valid_from"]
     assert new["status"] == "active"
     assert new["valid_to"] is None
-    assert memory.get_profile()["facts"][0]["value"] == "Garmin Forerunner 570"
+    assert memory.get_profile()["facts"][0]["value"] == "Garmin Forerunner 965"
     assert memory.counts() == {
         "active_facts": 1,
         "core_facts": 1,
@@ -105,7 +105,7 @@ def test_remember_supersedes_and_preserves_history(memory):
 def test_recall_as_of_returns_the_value_true_at_that_time(memory):
     first = memory.remember("device.watch", "Garmin Forerunner 265", domain="fitness", core=True)
     middle = first["valid_from"]
-    second = memory.remember("device.watch", "Garmin Forerunner 570", domain="fitness", core=True)
+    second = memory.remember("device.watch", "Garmin Forerunner 965", domain="fitness", core=True)
 
     historical = memory.recall("watch", types=["fact"], as_of=middle)["hits"]
     assert [(hit["text"], hit["status"]) for hit in historical] == [
@@ -113,7 +113,7 @@ def test_recall_as_of_returns_the_value_true_at_that_time(memory):
     ]
     current = memory.recall("watch", types=["fact"], as_of=second["valid_from"])["hits"]
     assert [(hit["text"], hit["status"]) for hit in current] == [
-        ("device.watch = Garmin Forerunner 570", "active")
+        ("device.watch = Garmin Forerunner 965", "active")
     ]
     latest = memory.recall("watch", types=["fact"])["hits"]
     assert [hit["id"] for hit in latest] == [second["fact_id"]]
@@ -122,10 +122,10 @@ def test_recall_as_of_returns_the_value_true_at_that_time(memory):
 
 
 def test_forget_retracts_without_deleting_history(memory):
-    created = memory.remember("device.watch", "Garmin Forerunner 570", core=True)
+    created = memory.remember("device.watch", "Garmin Forerunner 965", core=True)
     forgot = memory.forget("device.watch", reason="sold it")
     assert forgot["status"] == "retracted"
-    assert forgot["old_value"] == "Garmin Forerunner 570"
+    assert forgot["old_value"] == "Garmin Forerunner 965"
     assert forgot["reason"] == "sold it"
     assert memory.get_profile()["count"] == 0
     assert memory.recall("watch", types=["fact"])["hits"] == []
@@ -141,9 +141,9 @@ def test_forget_retracts_without_deleting_history(memory):
 def test_remember_after_forget_creates_a_new_active_fact(memory):
     memory.remember("device.watch", "Garmin Forerunner 265")
     memory.forget("device.watch")
-    recreated = memory.remember("device.watch", "Garmin Forerunner 570")
+    recreated = memory.remember("device.watch", "Garmin Forerunner 965")
     assert recreated["status"] == "created"
-    assert memory.get_profile(include_all=True)["facts"][0]["value"] == "Garmin Forerunner 570"
+    assert memory.get_profile(include_all=True)["facts"][0]["value"] == "Garmin Forerunner 965"
 
 
 @pytest.mark.parametrize(
@@ -217,7 +217,7 @@ def test_core_profile_limit(memory):
 
 
 def _seed_timeline(memory):
-    memory.remember("device.watch", "Garmin Forerunner 570", domain="fitness", core=True)
+    memory.remember("device.watch", "Garmin Forerunner 965", domain="fitness", core=True)
     memory.remember(
         "preference.job_search.contract_roles", "No contract roles for now", domain="preference"
     )
@@ -257,7 +257,7 @@ def test_recall_searches_facts_events_and_notes(memory):
 
     hits = memory.recall("Forerunner")["hits"]
     assert hits and hits[0]["type"] == "fact"
-    assert hits[0]["text"] == "device.watch = Garmin Forerunner 570"
+    assert hits[0]["text"] == "device.watch = Garmin Forerunner 965"
 
     for hit in memory.recall("Northwind taper watch")["hits"]:
         assert {"type", "id", "title", "text", "domain", "date", "source", "score"} <= hit.keys()
@@ -374,18 +374,18 @@ def test_add_note_validation(memory):
 
 
 def test_profile_markdown_is_generated_and_updated(memory, home):
-    memory.remember("device.watch", "Garmin Forerunner 570", domain="fitness", core=True)
+    memory.remember("device.watch", "Garmin Forerunner 965", domain="fitness", core=True)
     text = config.profile_path(home).read_text(encoding="utf-8")
     assert "# Lifemem profile" in text
     assert "## fitness" in text
-    assert "**device.watch** — Garmin Forerunner 570" in text
+    assert "**device.watch** — Garmin Forerunner 965" in text
     memory.forget("device.watch")
-    assert "Garmin Forerunner 570" not in config.profile_path(home).read_text(encoding="utf-8")
+    assert "Garmin Forerunner 965" not in config.profile_path(home).read_text(encoding="utf-8")
 
 
 def test_export_import_round_trip_is_lossless_and_idempotent(tmp_path, memory, home):
     _seed_timeline(memory)
-    first = memory.remember("device.watch", "Garmin Forerunner 970", domain="fitness", core=True)
+    first = memory.remember("device.watch", "Garmin Forerunner 975", domain="fitness", core=True)
     assert first["status"] == "updated"
     exported = memory.export_data()
     assert exported["format"] == "lifemem-export"
@@ -395,7 +395,7 @@ def test_export_import_round_trip_is_lossless_and_idempotent(tmp_path, memory, h
     with Memory(target_home) as restored:
         result = restored.import_data(json.loads(json.dumps(exported)))
         assert result["imported"] == {"facts": 3, "events": 2, "notes": 1}
-        assert restored.get_profile()["facts"][0]["value"] == "Garmin Forerunner 970"
+        assert restored.get_profile()["facts"][0]["value"] == "Garmin Forerunner 975"
         assert restored.recall("Northwind")["hits"][0]["type"] == "event"
         assert restored.counts() == memory.counts()
         again = restored.import_data(exported)
@@ -407,7 +407,7 @@ def test_export_import_round_trip_is_lossless_and_idempotent(tmp_path, memory, h
 
 def test_purge_removes_one_key_or_everything(memory):
     _seed_timeline(memory)
-    memory.remember("device.watch", "Garmin Forerunner 970", domain="fitness", core=True)
+    memory.remember("device.watch", "Garmin Forerunner 975", domain="fitness", core=True)
     one = memory.purge("device.watch")
     assert one["deleted"] == {"facts": 2}
     assert memory.counts()["active_facts"] == 1
@@ -426,7 +426,7 @@ def test_purge_removes_one_key_or_everything(memory):
 
 
 def test_stats_counters_are_local_and_increment(memory):
-    memory.remember("device.watch", "Garmin Forerunner 570", core=True)
+    memory.remember("device.watch", "Garmin Forerunner 965", core=True)
     memory.get_profile()
     memory.recall("watch")
     memory.log_event("race", "Berlin tune-up 10k")

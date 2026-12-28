@@ -46,7 +46,7 @@ CLI (typer + rich)        MCP server (mcp SDK, stdio)        future: HTTP, ai-jo
 
 ```
 Session A (OpenCode, model X)              Session B (Claude Desktop, model Y)
-  user: "my watch is a Forerunner 570"       user: "how should I taper?"
+  user: "my watch is a Forerunner 965"       user: "how should I taper?"
   -> remember("device.watch", ...)           -> get_profile()  (reads core facts)
         |                                         -> recall("taper")
         v                                              |

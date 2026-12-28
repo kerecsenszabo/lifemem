@@ -107,7 +107,7 @@ def test_round_trip_across_sessions_and_live_cli_writes(home):
             "remember",
             {
                 "key": "device.watch",
-                "value": "Garmin Forerunner 570",
+                "value": "Garmin Forerunner 965",
                 "domain": "fitness",
                 "core": True,
             },
@@ -155,7 +155,7 @@ def test_round_trip_across_sessions_and_live_cli_writes(home):
         profile = await session.call_tool("get_profile", {})
         facts = profile.structured_content["facts"]
         assert [(fact["key"], fact["value"]) for fact in facts] == [
-            ("device.watch", "Garmin Forerunner 570")
+            ("device.watch", "Garmin Forerunner 965")
         ]
         assert facts[0]["source"] == "mcp"
 
@@ -172,7 +172,7 @@ def test_round_trip_across_sessions_and_live_cli_writes(home):
         profile = await session.call_tool("get_profile", {})
         keys = {fact["key"]: fact["value"] for fact in profile.structured_content["facts"]}
         assert keys == {
-            "device.watch": "Garmin Forerunner 570",
+            "device.watch": "Garmin Forerunner 965",
             "goal.running.race_day": "2027-04-11",
         }
 
@@ -180,13 +180,13 @@ def test_round_trip_across_sessions_and_live_cli_writes(home):
             "remember",
             {
                 "key": "device.watch",
-                "value": "Garmin Forerunner 970",
+                "value": "Garmin Forerunner 975",
                 "domain": "fitness",
                 "core": True,
             },
         )
         assert updated.structured_content["status"] == "updated"
-        assert updated.structured_content["old_value"] == "Garmin Forerunner 570"
+        assert updated.structured_content["old_value"] == "Garmin Forerunner 965"
 
         forgot = await session.call_tool("forget", {"key": "device.watch"})
         assert forgot.structured_content["status"] == "retracted"

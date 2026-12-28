@@ -29,7 +29,7 @@ def test_schema_version_and_permissions(home):
 
 def test_reopening_is_idempotent(home):
     with Memory(home) as first:
-        first.remember("device.watch", "Garmin Forerunner 570", core=True)
+        first.remember("device.watch", "Garmin Forerunner 965", core=True)
     with Memory(home) as second:
         assert second.get_profile()["count"] == 1
 
@@ -43,7 +43,7 @@ def test_newer_schema_is_refused(home):
 
 def test_fts_triggers_track_fact_history(home, memory):
     created = memory.remember("device.watch", "Garmin Forerunner 265", core=True)
-    updated = memory.remember("device.watch", "Garmin Forerunner 570", core=True)
+    updated = memory.remember("device.watch", "Garmin Forerunner 965", core=True)
     rows = memory._conn.execute(
         "SELECT ref_id FROM search_fts WHERE kind = 'fact' ORDER BY ref_id"
     ).fetchall()

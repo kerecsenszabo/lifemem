@@ -26,6 +26,7 @@ from lifemem.models import (
     MAX_TAGS,
     MAX_TITLE_CHARS,
     RECALL_TYPES,
+    SENSITIVITIES,
     LifememError,
     as_of_cutoff,
     decode_value,
@@ -44,10 +45,27 @@ from lifemem.models import (
     validate_str_list,
     validate_text,
 )
-from lifemem.store import SCHEMA_VERSION, bump, connect
+from lifemem.privacy import (
+    ALL_SENSITIVITIES,
+    ENV_EXPOSE,
+    assert_no_secret,
+    exposed_sensitivities,
+    exposure_description,
+    normalise_expose,
+)
+from lifemem.store import SCHEMA_VERSION, bump, connect, harden_db_files
 
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 _SNIPPET_CHARS = 240
+
+
+def _sensitivity_filter(column: str, visible: frozenset[str], params: list[Any]) -> str:
+    """SQL fragment restricting rows to the sensitivities an audience may see."""
+    if visible >= ALL_SENSITIVITIES:
+        return ""
+    allowed = sorted(visible)
+    params.extend(allowed)
+    return f" AND {column} IN ({','.join('?' for _ in allowed)})"
 
 
 class Memory:
@@ -77,10 +95,13 @@ class Memory:
             self._conn.execute("ROLLBACK")
             raise
         self._conn.execute("COMMIT")
+        harden_db_files(self.home)
 
     def _refresh_profile_file(self) -> None:
+        # The local mirror is for the owner (it lives beside the database, 0600):
+        # it contains every core fact, including private and health ones.
         path = config.profile_path(self.home)
-        path.write_text(self.render_profile_md(), encoding="utf-8")
+        path.write_text(self.render_profile_md(expose=ALL_SENSITIVITIES), encoding="utf-8")
         config.harden_file(path)
 
     # -- facts ------------------------------------------------------------
@@ -103,8 +124,15 @@ class Memory:
         self,
         domains: Sequence[str] | None = None,
         include_all: bool = False,
+        *,
+        expose: Sequence[str] | None = None,
     ) -> dict[str, Any]:
-        """Return active facts; core facts only unless include_all is true."""
+        """Return active facts; core facts only unless include_all is true.
+
+        ``expose`` limits results to the given sensitivities. None applies the
+        configured privacy policy (LIFEMEM_EXPOSE_SENSITIVITY, default: normal).
+        """
+        visible = normalise_expose(expose)
         clauses = ["status = 'active'"]
         params: list[Any] = []
         if not include_all:
@@ -113,6 +141,9 @@ class Memory:
             clean = [validate_domain(domain) for domain in domains]
             clauses.append(f"domain IN ({','.join('?' for _ in clean)})")
             params.extend(clean)
+        sensitivity_clause = _sensitivity_filter("sensitivity", visible, params)
+        if sensitivity_clause:
+            clauses.append(sensitivity_clause.removeprefix(" AND "))
         rows = self._conn.execute(
             f"SELECT * FROM facts WHERE {' AND '.join(clauses)} ORDER BY domain, key",
             params,
@@ -141,12 +172,14 @@ class Memory:
         if not isinstance(core, bool):
             raise LifememError("invalid_argument", "core must be true or false.")
         encoded = encode_value(value, core=core)
+        assert_no_secret(encoded, field="value")
         note = (
             validate_text(
                 source_note, field="source_note", max_chars=MAX_SOURCE_NOTE_CHARS, required=False
             )
             or None
         )
+        assert_no_secret(note, field="source_note")
         now = now_iso()
         with self._tx() as conn:
             current = conn.execute(
@@ -285,8 +318,10 @@ class Memory:
             )
         event_type = event_type.strip()
         title = validate_text(title, field="title", max_chars=MAX_TITLE_CHARS)
+        assert_no_secret(title, field="title")
         when = parse_instant(occurred_at, field="occurred_at") if occurred_at else today_iso()
         encoded_details = encode_details(details)
+        assert_no_secret(encoded_details, field="details")
         domain = validate_domain(domain)
         sensitivity = validate_sensitivity(sensitivity)
         source = validate_source(source)
@@ -355,6 +390,8 @@ class Memory:
         """Create a note, or replace the note with id note_id."""
         title = validate_text(title, field="title", max_chars=MAX_TITLE_CHARS)
         body = validate_text(body, field="body", max_chars=MAX_BODY_CHARS)
+        assert_no_secret(title, field="title")
+        assert_no_secret(body, field="body")
         domain = validate_domain(domain)
         sensitivity = validate_sensitivity(sensitivity)
         raw_tags = list(tags) if isinstance(tags, (list, tuple)) else tags
@@ -364,6 +401,7 @@ class Memory:
             max_items=MAX_TAGS,
             max_chars=MAX_TAG_CHARS,
         )
+        assert_no_secret(" ".join(clean_tags) or None, field="tags")
         now = now_iso()
         with self._tx() as conn:
             if note_id is not None:
@@ -429,8 +467,13 @@ class Memory:
         types: Sequence[str] | None = None,
         as_of: str | None = None,
         limit: int = 10,
+        expose: Sequence[str] | None = None,
     ) -> dict[str, Any]:
-        """Search facts (temporally aware), events and notes with FTS5 + recency ranking."""
+        """Search facts (temporally aware), events and notes with FTS5 + recency ranking.
+
+        ``expose`` limits results to the given sensitivities. None applies the
+        configured privacy policy (LIFEMEM_EXPOSE_SENSITIVITY, default: normal).
+        """
         if not isinstance(query, str) or not query.strip():
             raise LifememError("invalid_argument", "query must be a non-empty string.")
         if (
@@ -447,20 +490,25 @@ class Memory:
             if kind not in RECALL_TYPES:
                 raise LifememError("invalid_argument", "types may only contain fact, event, note.")
         cutoff = as_of_cutoff(as_of) if as_of is not None else None
+        visible = normalise_expose(expose)
         now = utc_now()
         hits: list[dict[str, Any]] = []
 
         match = _fts_query(query)
         if match is not None:
             if "fact" in clean_types:
-                hits.extend(self._recall_facts_fts(match, clean_domains, cutoff, limit, now))
+                hits.extend(
+                    self._recall_facts_fts(match, clean_domains, cutoff, limit, now, visible)
+                )
             if "event" in clean_types:
-                hits.extend(self._recall_events_fts(match, clean_domains, limit, now))
+                hits.extend(self._recall_events_fts(match, clean_domains, limit, now, visible))
             if "note" in clean_types:
-                hits.extend(self._recall_notes_fts(match, clean_domains, limit, now))
+                hits.extend(self._recall_notes_fts(match, clean_domains, limit, now, visible))
         if not hits:
             hits.extend(
-                self._recall_like(query.strip(), clean_types, clean_domains, cutoff, limit, now)
+                self._recall_like(
+                    query.strip(), clean_types, clean_domains, cutoff, limit, now, visible
+                )
             )
 
         hits.sort(key=lambda hit: (-hit["score"], hit["date"]), reverse=False)
@@ -533,6 +581,7 @@ class Memory:
         cutoff: str | None,
         limit: int,
         now: datetime,
+        visible: frozenset[str],
     ) -> list[dict[str, Any]]:
         clauses = ["search_fts.kind = 'fact'"]
         params: list[Any] = [match]
@@ -544,6 +593,9 @@ class Memory:
         if domains:
             clauses.append(f"f.domain IN ({','.join('?' for _ in domains)})")
             params.extend(domains)
+        sensitivity_clause = _sensitivity_filter("f.sensitivity", visible, params)
+        if sensitivity_clause:
+            clauses.append(sensitivity_clause.removeprefix(" AND "))
         params.append(limit)
         rows = self._conn.execute(
             "SELECT f.*, bm25(search_fts) AS rank FROM search_fts "
@@ -558,13 +610,21 @@ class Memory:
         ]
 
     def _recall_events_fts(
-        self, match: str, domains: list[str] | None, limit: int, now: datetime
+        self,
+        match: str,
+        domains: list[str] | None,
+        limit: int,
+        now: datetime,
+        visible: frozenset[str],
     ) -> list[dict[str, Any]]:
         clauses = ["search_fts.kind = 'event'"]
         params: list[Any] = [match]
         if domains:
             clauses.append(f"e.domain IN ({','.join('?' for _ in domains)})")
             params.extend(domains)
+        sensitivity_clause = _sensitivity_filter("e.sensitivity", visible, params)
+        if sensitivity_clause:
+            clauses.append(sensitivity_clause.removeprefix(" AND "))
         params.append(limit)
         rows = self._conn.execute(
             "SELECT e.*, bm25(search_fts) AS rank FROM search_fts "
@@ -579,13 +639,21 @@ class Memory:
         ]
 
     def _recall_notes_fts(
-        self, match: str, domains: list[str] | None, limit: int, now: datetime
+        self,
+        match: str,
+        domains: list[str] | None,
+        limit: int,
+        now: datetime,
+        visible: frozenset[str],
     ) -> list[dict[str, Any]]:
         clauses = ["search_fts.kind = 'note'"]
         params: list[Any] = [match]
         if domains:
             clauses.append(f"n.domain IN ({','.join('?' for _ in domains)})")
             params.extend(domains)
+        sensitivity_clause = _sensitivity_filter("n.sensitivity", visible, params)
+        if sensitivity_clause:
+            clauses.append(sensitivity_clause.removeprefix(" AND "))
         params.append(limit)
         rows = self._conn.execute(
             "SELECT n.*, bm25(search_fts) AS rank FROM search_fts "
@@ -607,6 +675,7 @@ class Memory:
         cutoff: str | None,
         limit: int,
         now: datetime,
+        visible: frozenset[str],
     ) -> list[dict[str, Any]]:
         """Fallback for queries FTS cannot match (partial words, punctuation)."""
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -623,6 +692,9 @@ class Memory:
             if domains:
                 clauses.append(f"domain IN ({','.join('?' for _ in domains)})")
                 params.extend(domains)
+            sensitivity_clause = _sensitivity_filter("sensitivity", visible, params)
+            if sensitivity_clause:
+                clauses.append(sensitivity_clause.removeprefix(" AND "))
             params.append(limit)
             rows = self._conn.execute(
                 f"SELECT * FROM facts WHERE {' AND '.join(clauses)} "
@@ -641,6 +713,9 @@ class Memory:
             if domains:
                 clauses.append(f"domain IN ({','.join('?' for _ in domains)})")
                 params.extend(domains)
+            sensitivity_clause = _sensitivity_filter("sensitivity", visible, params)
+            if sensitivity_clause:
+                clauses.append(sensitivity_clause.removeprefix(" AND "))
             params.append(limit)
             rows = self._conn.execute(
                 f"SELECT * FROM events WHERE {' AND '.join(clauses)} "
@@ -656,6 +731,9 @@ class Memory:
             if domains:
                 clauses.append(f"domain IN ({','.join('?' for _ in domains)})")
                 params.extend(domains)
+            sensitivity_clause = _sensitivity_filter("sensitivity", visible, params)
+            if sensitivity_clause:
+                clauses.append(sensitivity_clause.removeprefix(" AND "))
             params.append(limit)
             rows = self._conn.execute(
                 f"SELECT * FROM notes WHERE {' AND '.join(clauses)} "
@@ -669,16 +747,35 @@ class Memory:
 
     # -- profile rendering ------------------------------------------------
 
-    def render_profile_md(self) -> str:
+    def render_profile_md(self, *, expose: Sequence[str] | None = None) -> str:
+        """Markdown profile of core facts visible to the given sensitivities.
+
+        None applies the configured privacy policy (LIFEMEM_EXPOSE_SENSITIVITY).
+        Counts in the header are computed over visible records only.
+        """
+        visible = normalise_expose(expose)
+        fact_params: list[Any] = []
+        fact_filter = _sensitivity_filter("sensitivity", visible, fact_params)
         rows = self._conn.execute(
-            "SELECT * FROM facts WHERE status = 'active' AND core = 1 ORDER BY domain, key"
+            "SELECT * FROM facts WHERE status = 'active' AND core = 1"
+            f"{fact_filter} ORDER BY domain, key",
+            fact_params,
         ).fetchall()
-        counts = self.counts()
+        event_params: list[Any] = []
+        event_filter = _sensitivity_filter("sensitivity", visible, event_params)
+        event_count = self._conn.execute(
+            f"SELECT COUNT(*) FROM events WHERE 1 = 1{event_filter}", event_params
+        ).fetchone()[0]
+        note_params: list[Any] = []
+        note_filter = _sensitivity_filter("sensitivity", visible, note_params)
+        note_count = self._conn.execute(
+            f"SELECT COUNT(*) FROM notes WHERE 1 = 1{note_filter}", note_params
+        ).fetchone()[0]
         lines = [
             "# Lifemem profile",
             "",
             f"_Updated {now_iso()} · {len(rows)} core facts · "
-            f"{counts['events']} events · {counts['notes']} notes_",
+            f"{event_count} events · {note_count} notes_",
             "",
         ]
         if not rows:
@@ -792,6 +889,34 @@ class Memory:
             )
         }
         return {"home": str(self.home), "content": self.counts(), "calls": calls}
+
+    def privacy_report(self) -> dict[str, Any]:
+        """Owner-facing summary of what AI clients may see and what is withheld."""
+        exposed = exposed_sensitivities()
+
+        def breakdown(table: str, where: str = "") -> dict[str, int]:
+            counts = {name: 0 for name in SENSITIVITIES}
+            for row in self._conn.execute(
+                f"SELECT sensitivity, COUNT(*) AS n FROM {table} {where} GROUP BY sensitivity"
+            ):
+                counts[row["sensitivity"]] = row["n"]
+            return counts
+
+        facts = breakdown("facts", "WHERE status = 'active'")
+        events = breakdown("events")
+        notes = breakdown("notes")
+
+        def withheld(counts: dict[str, int]) -> int:
+            return sum(count for name, count in counts.items() if name not in exposed)
+
+        return {
+            "ok": True,
+            "policy_env": ENV_EXPOSE,
+            "exposed_to_ai": sorted(exposed),
+            "withheld_from_ai": withheld(facts) + withheld(events) + withheld(notes),
+            "description": exposure_description(exposed),
+            "content": {"facts": facts, "events": events, "notes": notes},
+        }
 
 
 def _fts_query(query: str) -> str | None:

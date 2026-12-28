@@ -5,6 +5,8 @@ Thanks for helping! Lifemem is small on purpose; contributions that keep it so a
 ## Ground rules
 
 - **Never commit real personal data.** Tests, examples and docs use only the synthetic persona "Maya Lindqvist". No real CVs, health data, tokens or emails in issues, PRs or fixtures.
+- **Run the privacy scanner before you commit.** `uv run python scripts/privacy_scan.py --staged` (or without `--staged` for all tracked files) fails on email addresses outside the example/noreply allowlist, phone numbers, absolute home paths and credential shapes. CI runs the same scan on every push and pull request.
+- **Privacy regressions are release-blocking.** New tools must respect the sensitivity exposure policy (`lifemem.privacy.normalise_expose`), new write paths must call `assert_no_secret`, and new files in the data directory must be owner-only. Add tests for each.
 - **No network calls and no telemetry in the core.** Lifemem must keep working offline. Optional network features (v0.4 remote transport, v0.3 Garmin sync) belong behind explicit commands/flags and must never weaken the local-first defaults.
 - **No LLM SDK inside the server.** Provider independence is structural; keep it.
 - **Small tool surface.** Adding an MCP tool is a product decision — open an issue first.
@@ -16,6 +18,7 @@ git clone https://github.com/kerecsenszabo/lifemem && cd lifemem
 uv sync                      # Python >=3.12, venv, dev deps
 uv run pytest                # full test suite
 uv run ruff check . && uv run ruff format --check .
+uv run python scripts/privacy_scan.py   # no personal data or secrets in tracked files
 uv run lifemem demo          # scripted sandbox tour
 ```
 

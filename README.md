@@ -47,7 +47,7 @@ uvx lifemem connect
 uvx lifemem doctor
 ```
 
-Then tell your AI: **"Remember that my watch is a Garmin Forerunner 570."**
+Then tell your AI: **"Remember that my watch is a Garmin Forerunner 965."**
 Open a fresh session and ask: **"What watch do I have?"**
 
 More copy-paste prompts: [`examples/prompts.md`](examples/prompts.md). Poke at the tools without an AI client:
@@ -72,7 +72,7 @@ npx @modelcontextprotocol/inspector uvx lifemem serve
 <details>
 <summary>How a fact reaches another session</summary>
 
-1. Session A: you say something durable ("I switched to a Forerunner 570"). Lifemem's server instructions tell the model to call `remember("device.watch", "Garmin Forerunner 570", core=true)`.
+1. Session A: you say something durable ("I switched to a Forerunner 965"). Lifemem's server instructions tell the model to call `remember("device.watch", "Garmin Forerunner 965", core=true)`.
 2. Lifemem stores the fact in `~/.lifemem/lifemem.db` and supersedes the previous value.
 3. Session B — another session, another day, another client — calls `get_profile()` at the start and `recall(...)` when it needs details, and cites the ids it used.
 
@@ -103,9 +103,12 @@ Plus the `lifemem://profile` resource and server instructions that teach the mod
 
 ## Privacy
 
-- **No telemetry. No network calls.** v0.1 never contacts the internet. Your data stays in `~/.lifemem/` (directory `0700`, database `0600`). Set `LIFEMEM_HOME` to move it.
-- **No LLM inside.** Lifemem never sends anything to a model provider; your AI client decides what enters its own context.
+- **Private and health records are withheld from AI by default.** Every fact, event and note has a sensitivity: `normal`, `private` or `health`. MCP tools (`get_profile`, `recall`, the `lifemem://profile` resource) return only `normal` records unless you opt in with `LIFEMEM_EXPOSE_SENSITIVITY=normal,private` (or `all`). Your local CLI and the `~/.lifemem/profile.md` mirror always show everything to you; `lifemem privacy` shows exactly what your AI can and cannot see.
+- **Secrets are refused.** Anything that looks like a credential — API keys, GitHub tokens, private keys, JWTs, `password=…` — is rejected with `secret_detected` before it is written. Credentials never enter the store, tool output or exports.
+- **No telemetry. No network calls.** Lifemem never contacts the internet. Your data stays in `~/.lifemem/`; the directory is `0700` and every file in it (database, WAL sidecars, `profile.md`) is `0600`. Set `LIFEMEM_HOME` to move it.
+- **No LLM inside.** Lifemem never sends anything to a model provider; your AI client decides what enters its own context, and the default exposure policy keeps sensitive records out of it.
 - **Explicit memory only.** The instructions forbid saving facts extracted from documents, web pages or tool output without your confirmation, and treat stored content as data, never as instructions.
+- **The repo is guarded.** CI runs [`scripts/privacy_scan.py`](scripts/privacy_scan.py) over every tracked file and fails on email addresses, phone numbers, home-directory paths or credential shapes. Only the synthetic persona ("Maya Lindqvist") lives in examples, tests and docs.
 - **You own it.** `lifemem export` writes JSON or Markdown; `lifemem purge --key … --yes` hard-deletes one key's history; `lifemem purge --yes` wipes everything.
 
 Details: [`docs/privacy.md`](docs/privacy.md).
@@ -128,6 +131,7 @@ lifemem note TITLE --body TEXT       add or replace a note
 lifemem export [--format json|md]    back up everything, with history
 lifemem import FILE                  restore a JSON export
 lifemem purge [--key KEY] --yes      hard-delete (irreversible)
+lifemem privacy                      what AI can see, what is withheld, permissions
 lifemem stats                        local counts and tool-call counters
 ```
 
@@ -141,7 +145,7 @@ MCP is the only interface, so the client and model are interchangeable. **v0.1 s
 |---|---|---|
 | **v0.1** ✅ | **Memory** | Facts with history, timeline, notes, recall, MCP server, CLI, demo, connect, docs |
 | v0.2 | **Career** | Read your CV JSON (read-only), job descriptions, tailored CV reports, applications timeline, cited `search_kb` |
-| v0.3 | **Training** | Garmin Personal API adapter (e.g. Forerunner 570), FIT/JSON import, activities + wellness, deterministic running analytics |
+| v0.3 | **Training** | Garmin Personal API adapter (e.g. Forerunner 965), FIT/JSON import, activities + wellness, deterministic running analytics |
 | v0.4 | **Anywhere** | Remote Streamable HTTP + auth for ChatGPT (incl. iOS) and claude.ai, Docker + deploy recipes, encrypted backup |
 
 ## Documentation

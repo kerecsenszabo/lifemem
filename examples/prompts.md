@@ -6,7 +6,7 @@ Copy-paste these into any MCP client connected to Lifemem. They work best after
 ## First session — teach it something
 
 - "What do you know about me?" → the model calls `get_profile()`.
-- "Remember that my watch is a Garmin Forerunner 570."
+- "Remember that my watch is a Garmin Forerunner 965."
 - "Remember that I'm training for the Berlin half marathon on 2027-04-11, goal sub 2:00."
 - "Remember that I don't want contract roles — unless they're remote-first and at least three months." (non-core)
 - "Log that I applied to Acme for Senior AI Engineer today, referral from Sam."
@@ -22,7 +22,7 @@ Copy-paste these into any MCP client connected to Lifemem. They work best after
 
 ## History and corrections
 
-- "Actually I switched to a Garmin Forerunner 970 — update that."
+- "Actually I switched to a Garmin Forerunner 975 — update that."
 - "What watch did I have before the switch?" → `recall(as_of=<date before the change>)`.
 - "Forget that I don't want contract roles — that changed."
 - "What changed in my profile this month?"

@@ -45,6 +45,15 @@ Yes; the code is pure Python + stdlib SQLite. CI runs on Ubuntu and macOS for Py
 **How does Lifemem differ from `basic-memory`, `engram` or `mem0`?**
 See [comparison.md](comparison.md). Short version: those are generic memory/note stores for AI; Lifemem is a typed core profile with temporal facts, a dated life timeline, cited recall and (roadmap) career and training sources.
 
+**Why can't my AI see my private or health records?**
+By design. MCP tools only return records whose `sensitivity` is in `LIFEMEM_EXPOSE_SENSITIVITY`, which defaults to `normal` only; `private` and `health` records are withheld from `get_profile`, `recall` and the `lifemem://profile` resource. Your local CLI (`profile`, `recall`, `export`) and the `profile.md` mirror always show everything to you. Run `lifemem privacy` to see the current policy and counts. To let your AI read more, set `LIFEMEM_EXPOSE_SENSITIVITY` in the MCP server's environment (for example `normal,private`, or `all` for a local model), then restart the client. See [privacy.md](privacy.md).
+
+**Can I store passwords or API keys in Lifemem?**
+No. Values, titles, details, notes, tags and provenance notes that look like credentials (API keys, GitHub tokens, private keys, JWTs, `password=…`) are refused with `secret_detected` and nothing is written. Keep secrets in a password manager and store only a reference in memory.
+
+**Does anything personal leak through the repository?**
+Only the synthetic persona ("Maya Lindqvist") is used in examples, tests and docs. CI runs `scripts/privacy_scan.py` on every tracked file and fails on email addresses, phone numbers, absolute home paths or credential shapes. The scanner is a safety net, not a guarantee — never paste real memories into issues or pull requests.
+
 **Is this medical or financial advice?**
 No. Lifemem stores and retrieves what you tell it; it does not give advice. When Garmin health data arrives (v0.3) it will be read-only, labelled `health` sensitivity, and clearly presented as data, not diagnosis.
 

@@ -182,12 +182,12 @@ def run_demo(console: Console | None = None, *, keep: bool = False) -> Path:
 
             console.print("\n[bold]Session A[/bold] — a fresh conversation with an AI assistant")
             console.print(
-                '  [green]User[/green]  "I just switched to a Garmin Forerunner 570 — '
+                '  [green]User[/green]  "I just switched to a Garmin Forerunner 965 — '
                 'and mark that race day is 2027-04-11."'
             )
             first = memory.remember(
                 "device.watch",
-                "Garmin Forerunner 570",
+                "Garmin Forerunner 965",
                 domain="fitness",
                 core=True,
                 source_note="told in session A",
@@ -244,14 +244,14 @@ def run_demo(console: Console | None = None, *, keep: bool = False) -> Path:
             before_change = now_iso()
             update = later.remember(
                 "device.watch",
-                "Garmin Forerunner 970",
+                "Garmin Forerunner 975",
                 domain="fitness",
                 core=True,
                 source_note="told in session C",
                 source="user",
             )
             console.print(
-                f"  [blue]AI tool[/blue] remember(device.watch, 'Garmin Forerunner 970') -> "
+                f"  [blue]AI tool[/blue] remember(device.watch, 'Garmin Forerunner 975') -> "
                 f"[bold]{update['status']}[/bold]: {update.get('note')}"
             )
             past = later.recall("watch", types=["fact"], as_of=before_change)

@@ -6,11 +6,11 @@ Lifemem is an AI-assisted project and we want that to be obvious, specific and c
 
 | | |
 |---|---|
-| **Release** | v0.1.0 ("Memory"), 2026-12-28 |
+| **Releases** | v0.1.0 ("Memory") and v0.1.1 (privacy hardening), both 2026-12-28 |
 | **Maintainer / human** | Kerecsen Szabó ([@kerecsenszabo](https://github.com/kerecsenszabo)) — product direction, decisions, accountability |
 | **AI coding agent** | OpenCode — Plan agent for the design discussion, Build agent for implementation |
 | **Model** | DeepSeek V4.1 Flash 1214 (`deepseek-v4.1-flash:1214`), provider: Ollama Cloud |
-| **Build session** | One day, 2026-12-28 |
+| **Build session** | One day, 2026-12-28 (v0.1.0, then v0.1.1 privacy hardening in a follow-up session the same day) |
 | **Where** | macOS 27.3.1 (arm64), Python 3.14.8 via uv 0.14.0, SQLite 3.53.1, git 2.54.0 |
 | **Commit authorship** | Commits use the maintainer's git identity; the agent wrote the code and commit messages |
 
@@ -19,7 +19,7 @@ Lifemem is an AI-assisted project and we want that to be obvious, specific and c
 **Decisions made by the human**
 
 - The goal: an open-source, public, "data-based life coach" MCP that remembers personal facts across sessions and clients.
-- Requirements: persistent memory (e.g. a Garmin Forerunner 570), provider independence from any one LLM, Garmin Connect as the health-data source (later phase), availability from the ChatGPT iOS app (later phase), and a repo people can pull, set up and play with.
+- Requirements: persistent memory (e.g. a Garmin Forerunner 965), provider independence from any one LLM, Garmin Connect as the health-data source (later phase), availability from the ChatGPT iOS app (later phase), and a repo people can pull, set up and play with.
 - The name **Lifemem**, chosen from a shortlist after availability checks.
 - The licence: **Apache-2.0** (after an MIT vs Apache-2.0 vs Unlicense discussion; `ai-job-assistant` uses the Unlicense, `project-221b` uses Apache-2.0).
 - Approval of the product plan and the instruction to build v0.1.0.
@@ -55,7 +55,7 @@ No LLM SDK, HTTP client or telemetry library is a runtime dependency. v0.1.0 mak
 
 ## What was verified — and what was not
 
-**Verified before this commit**
+**Verified for v0.1.0**
 
 - 73 pytest tests pass on Python 3.14.8 and 3.12.16:
   - every memory invariant and limit (`tests/test_memory.py`, `tests/test_store.py`);
@@ -67,12 +67,28 @@ No LLM SDK, HTTP client or telemetry library is a runtime dependency. v0.1.0 mak
 - `ruff check` and `ruff format --check` clean.
 - Wheel built (`lifemem-0.1.0-py3-none-any.whl`, metadata `License-Expression: Apache-2.0`) and smoke-tested: `lifemem --version` and `lifemem demo` run from the installed wheel.
 
-**Not yet verified at the time of writing**
+**Not yet verified when v0.1.0 was tagged**
 
-- **The golden flow by hand in OpenCode and Claude Desktop** (save a fact in session A → recall it in a fresh session B with citation). It has been exercised through the MCP SDK client over real stdio, which is the same protocol path a client uses, but not yet clicked through in each GUI client. This must be done before the public release is announced.
-- The CI matrix has not run on GitHub yet (the repository is still local); the same pytest suite was run locally on Python 3.12 and 3.14.
+- The golden flow by hand in real desktop clients (exercised afterwards — see below).
+- GitHub Actions had not run yet (the repository was still local).
 - No human line-by-line review and no independent security audit. The code is AI-generated and may contain subtle bugs despite tests.
 - Windows was not exercised (CI covers Ubuntu and macOS).
+
+## After v0.1.0: release checks and v0.1.1 (same day, 2026-12-28)
+
+- **PyPI:** `lifemem 0.1.0` published via trusted publishing after the maintainer added the pending publisher; fresh `uvx lifemem --version` and `uvx lifemem demo` verified.
+- **MCP Registry:** `io.github.kerecsenszabo/lifemem` 0.1.0 published through GitHub OIDC; `server.json` migrated to schema `2025-12-11`; future releases publish to the registry from the release workflow.
+- **Golden flow in real OpenCode** (v2.6.7, headless `opencode run --standalone --archived --auto` in a temporary project, `ollama-cloud/deepseek-v4.1-flash:1214`, package installed from PyPI): session A discovered Lifemem's tools through Code Mode and called `remember(device.watch = "Garmin Forerunner 965", core=true)`; a fresh session B called `get_profile()` and `recall("watch")` and answered with the value and fact id. The maintainer's real `~/.lifemem` and OpenCode configuration were not touched; the temp sandbox was deleted.
+- **Claude Desktop, Claude Code, Codex and Cursor were not tested by hand** (no `claude` CLI on the build machine).
+- **GitHub Actions:** lint, build and Linux tests (Python 3.12–3.14) pass. GitHub's macOS runner queue proved unreliable (two jobs were cancelled after 15 minutes without ever starting), so the matrix now runs all Python versions on Linux plus one best-effort macOS job; macOS is also tested locally (3.12 and 3.14 pass).
+- **v0.1.1 — privacy hardening**, built by the same process (OpenCode Build agent + DeepSeek V4.1 Flash, same day) at the maintainer's request:
+  - sensitivity exposure policy: `LIFEMEM_EXPOSE_SENSITIVITY` (default `normal` only) — `private` and `health` records are withheld from MCP tools and the `lifemem://profile` resource unless the owner opts in;
+  - secret guard: values that look like credentials (API keys, tokens, private keys, JWTs, `password=…`) are refused with `secret_detected` before anything is written;
+  - owner-only permissions enforced on the database, its WAL sidecars and `profile.md`;
+  - `lifemem privacy` command and privacy rows in `lifemem doctor`;
+  - `scripts/privacy_scan.py` (emails, phone numbers, home paths, credentials) wired into CI;
+  - real-device example strings scrubbed from code, tests and docs; only the synthetic persona ("Maya Lindqvist", Forerunner 265 → 965 → 975) remains.
+  - The published v0.1.0 tag, GitHub history and PyPI 0.1.0 sdist still contain the older example strings; v0.1.1 is the version to use.
 
 ## Sources consulted during research
 
@@ -97,6 +113,7 @@ These informed the design; **no code was copied from them** and all source in `s
 - AI assistance on significant changes will be disclosed in the changelog and/or this file. This page is updated when the process, models or tools change.
 - The maintainer remains accountable for every merged change. Human contributions are assumed human-authored unless stated otherwise; AI-assisted pull requests should say so.
 - The product itself has **no telemetry**. Nothing about your use of Lifemem is reported back to the maintainer or anyone else.
+- Privacy regressions are release-blocking: tests cover sensitivity filtering, secret refusal and file permissions, and CI runs the repository privacy scanner on every push and pull request.
 
 ## Reproduce the checks
 

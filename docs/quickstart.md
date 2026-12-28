@@ -73,12 +73,30 @@ uvx lifemem doctor
 Start a **new** session in the connected client (so the server entry and instructions are picked up) and try:
 
 - "What do you know about me?"
-- "Remember that my watch is a Garmin Forerunner 570."
+- "Remember that my watch is a Garmin Forerunner 965."
 - "Log that I applied to Acme for Senior AI Engineer today."
 
 Then open **another** new session and ask "What watch do I have?" — it should answer with the fact id it used.
 
 More prompts: [`examples/prompts.md`](../examples/prompts.md).
+
+## Privacy controls
+
+```bash
+# mark a sensitive fact: stored and visible to you, withheld from AI tools by default
+lifemem remember health.resting_hr 52 --domain health --core --sensitivity health
+lifemem note "Therapy notes" --body "Private reflection." --sensitivity private
+
+# see what your AI can and cannot see
+lifemem privacy
+
+# opt your AI client in to private records (set it in the MCP server's environment, then restart the client)
+LIFEMEM_EXPOSE_SENSITIVITY=normal,private uvx lifemem serve
+```
+
+- Default policy: AI tools receive only `normal` records (`private` and `health` are withheld). Your local CLI and `~/.lifemem/profile.md` always show everything to you.
+- Anything that looks like a credential (API keys, tokens, private keys, JWTs, `password=…`) is refused with `secret_detected` before it is written.
+- `lifemem doctor` includes the active privacy policy. Full details: [privacy.md](privacy.md).
 
 ## What happens under the hood
 
@@ -91,7 +109,7 @@ More prompts: [`examples/prompts.md`](../examples/prompts.md).
 ## Using Lifemem from the shell
 
 ```bash
-lifemem remember device.watch "Garmin Forerunner 570" --domain fitness --core
+lifemem remember device.watch "Garmin Forerunner 965" --domain fitness --core
 lifemem remember goal.races.count 3 --domain goal --json
 lifemem profile
 lifemem profile --all
@@ -104,6 +122,7 @@ lifemem forget device.watch
 lifemem export -o backup.json
 lifemem import backup.json
 lifemem purge --key device.watch --yes
+lifemem privacy
 lifemem stats
 ```
 

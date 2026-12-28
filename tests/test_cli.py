@@ -21,9 +21,11 @@ def _invoke(*args: str):
 
 
 def test_version():
+    from lifemem import __version__
+
     result = _invoke("--version")
     assert result.exit_code == 0
-    assert result.output.strip() == "lifemem 0.1.0"
+    assert result.output.strip() == f"lifemem {__version__}"
 
 
 def test_init_demo_then_profile_in_text_json_and_markdown(home):
@@ -72,31 +74,31 @@ def test_profile_on_empty_store_explains_next_step(home):
 def test_remember_update_unchanged_and_forget(home):
     _invoke("init")
     created = _invoke(
-        "remember", "device.watch", "Garmin Forerunner 570", "--domain", "fitness", "--core"
+        "remember", "device.watch", "Garmin Forerunner 965", "--domain", "fitness", "--core"
     )
     assert created.exit_code == 0, _out(created)
     assert "Remembered" in created.output
 
     unchanged = _invoke(
-        "remember", "device.watch", "Garmin Forerunner 570", "--domain", "fitness", "--core"
+        "remember", "device.watch", "Garmin Forerunner 965", "--domain", "fitness", "--core"
     )
     assert "Unchanged" in unchanged.output
 
     updated = _invoke(
-        "remember", "device.watch", "Garmin Forerunner 970", "--domain", "fitness", "--core"
+        "remember", "device.watch", "Garmin Forerunner 975", "--domain", "fitness", "--core"
     )
     assert "Updated" in updated.output
-    assert "Garmin Forerunner 570 -> Garmin Forerunner 970" in " ".join(updated.output.split())
+    assert "Garmin Forerunner 965 -> Garmin Forerunner 975" in " ".join(updated.output.split())
 
     facts = json.loads(_invoke("profile", "--json").output)["facts"]
-    assert facts[0]["value"] == "Garmin Forerunner 970"
+    assert facts[0]["value"] == "Garmin Forerunner 975"
     assert facts[0]["source"] == "cli"
 
     number = _invoke("remember", "goal.races.count", "3", "--domain", "goal", "--json")
     assert json.loads(number.output)["value"] == 3
 
     recalled = json.loads(_invoke("recall", "Forerunner", "--json").output)
-    assert recalled["hits"][0]["text"] == "device.watch = Garmin Forerunner 970"
+    assert recalled["hits"][0]["text"] == "device.watch = Garmin Forerunner 975"
 
     forgot = _invoke("forget", "device.watch")
     assert forgot.exit_code == 0
@@ -258,7 +260,7 @@ def test_demo_command_is_sandboxed(home):
     assert result.exit_code == 0, _out(result)
     text = " ".join(result.output.split())
     assert "Session A" in text and "Session B" in text
-    assert "Garmin Forerunner 570" in text and "Garmin Forerunner 970" in text
+    assert "Garmin Forerunner 965" in text and "Garmin Forerunner 975" in text
     assert "Done." in text
     assert not home.exists()
 

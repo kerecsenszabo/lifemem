@@ -28,6 +28,7 @@ from lifemem.demo import run_demo, seed_demo
 from lifemem.export import export_markdown
 from lifemem.memory import Memory
 from lifemem.models import LifememError, format_value
+from lifemem.privacy import ALL_SENSITIVITIES
 
 app = typer.Typer(
     name="lifemem",
@@ -285,6 +286,23 @@ def doctor() -> None:
     else:
         add("Clients", "warn", "no supported client detected — run `lifemem connect --print`")
 
+    if config.db_path(home).exists():
+        try:
+            with Memory() as memory:
+                report = memory.privacy_report()
+            withheld = (
+                f"; {report['withheld_from_ai']} record(s) withheld from AI"
+                if report["withheld_from_ai"]
+                else ""
+            )
+            add(
+                "Privacy policy", "pass", f"AI sees: {', '.join(report['exposed_to_ai'])}{withheld}"
+            )
+        except (LifememError, OSError) as exc:
+            add("Privacy policy", "fail", getattr(exc, "message", str(exc)))
+    else:
+        add("Privacy policy", "warn", "no store yet — default: AI sees normal only")
+
     table = Table(title=f"lifemem doctor · {home}", show_lines=False)
     table.add_column("Check", style="bold")
     table.add_column("Status")
@@ -394,9 +412,14 @@ def profile(
     """Show the core profile (what every AI session sees first)."""
     try:
         with Memory() as memory:
-            data = memory.get_profile(domains=[domain] if domain else None, include_all=all_facts)
+            # The CLI is the owner's local view: it always shows every sensitivity.
+            data = memory.get_profile(
+                domains=[domain] if domain else None,
+                include_all=all_facts,
+                expose=ALL_SENSITIVITIES,
+            )
             if md:
-                typer.echo(memory.render_profile_md())
+                typer.echo(memory.render_profile_md(expose=ALL_SENSITIVITIES))
                 return
     except LifememError as exc:
         _fail(exc.message)
@@ -406,7 +429,7 @@ def profile(
     if not data["facts"]:
         console.print(
             "No facts yet. Add one: "
-            "[cyan]lifemem remember device.watch 'Garmin Forerunner 570' --core[/cyan]"
+            "[cyan]lifemem remember device.watch 'Garmin Forerunner 965' --core[/cyan]"
         )
         return
     table = Table(title=f"Lifemem profile · {data['count']} facts", show_lines=False)
@@ -524,7 +547,11 @@ def recall(
     try:
         with Memory() as memory:
             result = memory.recall(
-                query, domains=[domain] if domain else None, as_of=as_of, limit=limit
+                query,
+                domains=[domain] if domain else None,
+                as_of=as_of,
+                limit=limit,
+                expose=ALL_SENSITIVITIES,
             )
     except LifememError as exc:
         _fail(exc.message)
@@ -661,6 +688,49 @@ def purge(
         _fail(exc.message)
     deleted = ", ".join(f"{count} {name}" for name, count in result["deleted"].items())
     console.print(f"[red]Purged[/red] {result['scope']}: {deleted}")
+
+
+@app.command()
+def privacy() -> None:
+    """Show what AI clients can see, what is withheld, and where your data lives."""
+    home = config.data_home()
+    try:
+        with Memory() as memory:
+            report = memory.privacy_report()
+        dir_mode = oct(home.stat().st_mode & 0o777)
+        db_mode = oct(config.db_path(home).stat().st_mode & 0o777)
+    except (LifememError, OSError) as exc:
+        _fail(getattr(exc, "message", str(exc)))
+    console.print(f"[bold]Lifemem privacy[/bold] · {home} (dir {dir_mode}, db {db_mode})")
+    console.print(f"  {report['description']}")
+    console.print(
+        f"  Policy env: [cyan]{report['policy_env']}[/cyan] — default is normal only; "
+        "set it to e.g. normal,private or all to let AI clients read more."
+    )
+    table = Table(title="Records by sensitivity", show_lines=False)
+    table.add_column("Sensitivity", style="bold")
+    table.add_column("Facts", justify="right")
+    table.add_column("Events", justify="right")
+    table.add_column("Notes", justify="right")
+    table.add_column("AI can see")
+    for name in ("normal", "private", "health"):
+        shown = "[green]yes[/green]" if name in report["exposed_to_ai"] else "[yellow]no[/yellow]"
+        table.add_row(
+            name,
+            str(report["content"]["facts"][name]),
+            str(report["content"]["events"][name]),
+            str(report["content"]["notes"][name]),
+            shown,
+        )
+    console.print(table)
+    if report["withheld_from_ai"]:
+        console.print(
+            f"  [yellow]{report['withheld_from_ai']} record(s) withheld from AI.[/yellow]"
+        )
+    console.print(
+        "  Local CLI commands (profile, recall, export) always show everything to you, the owner."
+    )
+    console.print("  Credentials and secrets are refused at write time — they are never stored.")
 
 
 @app.command()
