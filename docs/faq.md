@@ -40,7 +40,7 @@ Point `LIFEMEM_HOME` at another directory (for example in a shell alias or a per
 Events are an append-only timeline by design. Notes can be replaced with `add_note(..., note_id=…)`. Facts are superseded or retracted, never overwritten. Hard deletion is deliberately a human CLI action (`purge`).
 
 **Does it work on Windows or Linux?**
-Yes; the code is pure Python + stdlib SQLite. CI runs on Ubuntu and macOS for Python 3.12–3.14. Claude Desktop's config path is resolved per platform; on Windows `~/.lifemem` lives in your user profile.
+Yes; the code is pure Python + stdlib SQLite. CI runs the test suite on the latest Ubuntu with Python 3.14 (the project supports Python 3.12+; locally the suite was also run on 3.12 and macOS). Claude Desktop's config path is resolved per platform; on Windows `~/.lifemem` lives in your user profile.
 
 **How does Lifemem differ from `basic-memory`, `engram` or `mem0`?**
 See [comparison.md](comparison.md). Short version: those are generic memory/note stores for AI; Lifemem is a typed core profile with temporal facts, a dated life timeline, cited recall and (roadmap) career and training sources.

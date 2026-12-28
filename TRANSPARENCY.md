@@ -47,7 +47,7 @@ Exact versions are pinned in [`uv.lock`](uv.lock).
 | Storage & search | stdlib `sqlite3` with SQLite FTS5 (no ORM, no embeddings, no vector database) |
 | Tests | pytest 9.2.0 |
 | Lint / format | Ruff 0.17.8 |
-| CI | GitHub Actions (`ubuntu-latest`, `macos-latest`; Python 3.12–3.14), PyPI trusted publishing workflow |
+| CI | GitHub Actions: lint + privacy scan, tests on `ubuntu-latest` with Python 3.14, wheel build/smoke; PyPI trusted publishing and MCP Registry OIDC publish workflows |
 | README demo image | Rich `Console.export_svg` via [`scripts/render_demo_svg.py`](scripts/render_demo_svg.py) |
 | Research (not bundled) | GitHub search API, GitHub raw READMEs, PyPI / npm registry APIs, DNS-over-HTTPS lookups, MCP Registry API, web docs listed below |
 
@@ -72,7 +72,7 @@ No LLM SDK, HTTP client or telemetry library is a runtime dependency. v0.1.0 mak
 - The golden flow by hand in real desktop clients (exercised afterwards — see below).
 - GitHub Actions had not run yet (the repository was still local).
 - No human line-by-line review and no independent security audit. The code is AI-generated and may contain subtle bugs despite tests.
-- Windows was not exercised (CI covers Ubuntu and macOS).
+- Windows was not exercised (CI runs the suite on the latest Ubuntu with Python 3.14; local runs also covered Python 3.12 and macOS).
 
 ## After v0.1.0: release checks and v0.1.1 (same day, 2026-12-28)
 
@@ -80,7 +80,7 @@ No LLM SDK, HTTP client or telemetry library is a runtime dependency. v0.1.0 mak
 - **MCP Registry:** `io.github.kerecsenszabo/lifemem` 0.1.0 published through GitHub OIDC; `server.json` migrated to schema `2025-12-11`; future releases publish to the registry from the release workflow.
 - **Golden flow in real OpenCode** (v2.6.7, headless `opencode run --standalone --archived --auto` in a temporary project, `ollama-cloud/deepseek-v4.1-flash:1214`, package installed from PyPI): session A discovered Lifemem's tools through Code Mode and called `remember(device.watch = "Garmin Forerunner 965", core=true)`; a fresh session B called `get_profile()` and `recall("watch")` and answered with the value and fact id. The maintainer's real `~/.lifemem` and OpenCode configuration were not touched; the temp sandbox was deleted.
 - **Claude Desktop, Claude Code, Codex and Cursor were not tested by hand** (no `claude` CLI on the build machine).
-- **GitHub Actions:** lint, build and Linux tests (Python 3.12–3.14) pass. GitHub's macOS runner queue proved unreliable (two jobs were cancelled after 15 minutes without ever starting), so the matrix now runs all Python versions on Linux plus one best-effort macOS job; macOS is also tested locally (3.12 and 3.14 pass).
+- **GitHub Actions:** the test suite runs as a single job on the latest Ubuntu with Python 3.14, alongside lint, privacy scan and wheel build/smoke. Earlier matrix runs covered Python 3.12 and 3.13 too; the macOS hosted-runner jobs were dropped after GitHub's queue repeatedly cancelled them (macOS is covered by local runs on 3.12 and 3.14).
 - **v0.1.1 — privacy hardening**, built by the same process (OpenCode Build agent + DeepSeek V4.1 Flash, same day) at the maintainer's request:
   - sensitivity exposure policy: `LIFEMEM_EXPOSE_SENSITIVITY` (default `normal` only) — `private` and `health` records are withheld from MCP tools and the `lifemem://profile` resource unless the owner opts in;
   - secret guard: values that look like credentials (API keys, tokens, private keys, JWTs, `password=…`) are refused with `secret_detected` before anything is written;
