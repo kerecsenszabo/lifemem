@@ -23,14 +23,19 @@ jobs:
         run: uv run python scripts/privacy_scan.py
 
   test:
-    # Single, fast, reliable job: latest Ubuntu with the newest supported Python.
+    # Keep in sync with `requires-python` and the classifiers in pyproject.toml:
+    # every supported Python is tested on the latest Ubuntu.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --locked --python 3.14
+      - run: uv sync --locked --python ${{ matrix.python }}
       - run: uv run pytest
         env:
           PYTHONUTF8: "1"
@@ -44,8 +49,12 @@ jobs:
         with:
           enable-cache: true
       - run: uv build
-      - name: Smoke-test the wheel
+      - name: Smoke-test the wheel on the oldest and newest supported Python
         run: |
-          uvx --from dist/*.whl lifemem --version
-          uvx --from dist/*.whl lifemem --help
-          uvx --from dist/*.whl lifemem demo
+          for py in 3.12 3.14; do
+            echo "::group::Python $py"
+            uvx --python "$py" --from dist/*.whl lifemem --version
+            uvx --python "$py" --from dist/*.whl lifemem --help >/dev/null
+            uvx --python "$py" --from dist/*.whl lifemem demo >/dev/null
+            echo "::endgroup::"
+          done

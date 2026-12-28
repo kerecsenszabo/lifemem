@@ -15,7 +15,7 @@ Thanks for helping! Lifemem is small on purpose; contributions that keep it so a
 
 ```bash
 git clone https://github.com/kerecsenszabo/lifemem && cd lifemem
-uv sync                      # Python >=3.12, venv, dev deps
+uv sync                      # dev on Python 3.14 (from .python-version); project supports >=3.12
 uv run pytest                # full test suite
 uv run ruff check . && uv run ruff format --check .
 uv run python scripts/privacy_scan.py   # no personal data or secrets in tracked files
@@ -65,6 +65,8 @@ Source adapters read an external source and turn it into facts, events, notes or
 ## Code style
 
 - Python 3.12+ typing, `from __future__ import annotations`, line length 100.
+- Supported versions are 3.12, 3.13 and 3.14; CI tests all three on Ubuntu. Do not use syntax or
+  stdlib features newer than 3.12 in `src/` or `tests/`.
 - `ruff check` and `ruff format` must pass.
 - Prefer stdlib; new runtime dependencies need a clear justification (they affect every user's install).
 - Avoid Rich markup around untrusted text (snippets, memories) — Rich would parse `[...]` as markup. Existing code uses `Text(...)` in those places.

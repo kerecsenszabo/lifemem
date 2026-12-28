@@ -43,7 +43,7 @@ Events are an append-only timeline by design. Notes can be replaced with `add_no
 Not yet. Health document support is planned for **v0.5**: local PDF text extraction with Hungarian OCR fallback, filtering, categorisation, reminders, lab trends and visit-prep summaries. Everything will be stored as `health` records — withheld from AI clients by default, processed locally only, with identifiers masked in AI outputs. Design, privacy rules, phases and open questions: [health.md](health.md).
 
 **Does it work on Windows or Linux?**
-Yes; the code is pure Python + stdlib SQLite. CI runs the test suite on the latest Ubuntu with Python 3.14 (the project supports Python 3.12+; locally the suite was also run on 3.12 and macOS). Claude Desktop's config path is resolved per platform; on Windows `~/.lifemem` lives in your user profile.
+Yes; the code is pure Python + stdlib SQLite. The project supports Python 3.12+, and CI runs the test suite on the latest Ubuntu with Python 3.12, 3.13 and 3.14 (plus a wheel smoke test on 3.12 and 3.14). macOS is covered by local runs. Claude Desktop's config path is resolved per platform; on Windows `~/.lifemem` lives in your user profile.
 
 **How does Lifemem differ from `basic-memory`, `engram` or `mem0`?**
 See [comparison.md](comparison.md). Short version: those are generic memory/note stores for AI; Lifemem is a typed core profile with temporal facts, a dated life timeline, cited recall and (roadmap) career and training sources.
