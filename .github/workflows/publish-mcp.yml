@@ -1,8 +1,8 @@
 name: Publish to MCP Registry
 
 on:
-  release:
-    types: [published]
+  workflow_call:
+    secrets: inherit
   workflow_dispatch:
 
 permissions:
