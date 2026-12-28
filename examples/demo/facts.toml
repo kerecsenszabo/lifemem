@@ -1,0 +1,44 @@
+# Synthetic demo persona for `lifemem demo` / `lifemem init --demo`.
+# Everything here is fictional. The runtime copy lives in src/lifemem/demo.py.
+
+[[facts]]
+key = "identity.name"
+value = "Maya Lindqvist"
+domain = "identity"
+core = true
+
+[[facts]]
+key = "identity.location"
+value = "Berlin, Germany"
+domain = "identity"
+core = true
+
+[[facts]]
+key = "identity.role"
+value = "AI engineer"
+domain = "career"
+core = true
+
+[[facts]]
+key = "preference.communication"
+value = "Direct, concise, no fluff"
+domain = "preference"
+core = true
+
+[[facts]]
+key = "device.watch"
+value = "Garmin Forerunner 265"
+domain = "fitness"
+core = true
+
+[[facts]]
+key = "goal.running.half_marathon"
+value = "2027-04-11, sub 2:00"
+domain = "goal"
+core = true
+
+[[facts]]
+key = "preference.job_search.contract_roles"
+value = "No contract roles for now"
+domain = "preference"
+core = false

@@ -1,0 +1,168 @@
+<p align="center">
+  <img src="docs/media/demo.svg" alt="lifemem demo: a fact saved in session A is recalled in session B" width="100%">
+</p>
+
+<h1 align="center">Lifemem</h1>
+
+<p align="center"><strong>Your life, remembered by any AI.</strong><br>
+An open-source MCP server that gives any AI assistant a persistent, evidence-cited memory of your life.</p>
+
+<p align="center">
+  <a href="https://github.com/kerecsenszabo/lifemem/actions/workflows/ci.yml"><img src="https://github.com/kerecsenszabo/lifemem/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/lifemem/"><img src="https://img.shields.io/pypi/v/lifemem.svg" alt="PyPI"></a>
+  <a href="https://pypi.org/project/lifemem/"><img src="https://img.shields.io/pypi/pyversions/lifemem.svg" alt="Python"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0"></a>
+</p>
+
+<!-- mcp-name: io.github.kerecsenszabo/lifemem -->
+
+Tell any AI assistant about your life once — your watch, your goals, what you applied for, how a race went — and every later session, in Claude, ChatGPT, OpenCode or anything that speaks [MCP](https://modelcontextprotocol.io), has it when relevant.
+
+Lifemem is **local-first**, **LLM-free** (your AI client does the reasoning) and **provider-independent**: no model SDK, no Ollama dependency, no telemetry, no network calls.
+
+---
+
+## Why Lifemem
+
+- **Memory, not chat logs.** A typed *core profile* (small facts every session should know), a dated *timeline* of events, and searchable *notes* — each with an id, source and timestamp, so answers can cite them.
+- **History is never overwritten.** Telling it a new watch value supersedes the old one but keeps the past: "what was true in November?" still works.
+- **One store, every AI.** Facts live in one local SQLite file; OpenCode, Claude Desktop, Claude Code, Codex, Cursor and the CLI all read and write the same memory.
+- **Five-minute magic.** One command runs a scripted tour with a synthetic persona; another connects your own AI.
+
+## Try it in 60 seconds
+
+Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/). Nothing to clone, no API key.
+
+```bash
+# 1. Watch the tour in a throwaway sandbox (synthetic persona "Maya Lindqvist")
+uvx lifemem demo
+
+# 2. Create your own store (add --demo to start with the sample persona)
+uvx lifemem init
+
+# 3. Register Lifemem with a detected MCP client (or see every snippet with --print)
+uvx lifemem connect
+
+# 4. Check everything, then start a NEW session in your AI client
+uvx lifemem doctor
+```
+
+Then tell your AI: **"Remember that my watch is a Garmin Forerunner 570."**
+Open a fresh session and ask: **"What watch do I have?"**
+
+More copy-paste prompts: [`examples/prompts.md`](examples/prompts.md). Poke at the tools without an AI client:
+
+```bash
+npx @modelcontextprotocol/inspector uvx lifemem serve
+```
+
+## Connect your AI
+
+`lifemem connect` writes the server entry for the client(s) you name. Add `--instructions` to also append a three-line block to the client's global instruction file, so the model knows to consult Lifemem at the start of personal conversations. Add `--print` to only print the command or snippet.
+
+| Client | Command | Notes |
+|---|---|---|
+| **OpenCode** | `lifemem connect opencode` | runs `opencode mcp add lifemem --global -- uvx lifemem serve` (v2 config: `mcp.servers.lifemem`); `--instructions` writes `~/.config/opencode/AGENTS.md` |
+| **Claude Desktop** | `lifemem connect claude-desktop` | merges `mcpServers.lifemem` into `claude_desktop_config.json` (backup kept); instructions must be pasted into custom instructions |
+| **Claude Code** | `lifemem connect claude-code` | runs `claude mcp add --scope user lifemem -- uvx lifemem serve`; `--instructions` writes `~/.claude/CLAUDE.md` |
+| **Codex** | `lifemem connect codex` | adds `[mcp_servers.lifemem]` to `~/.codex/config.toml`; `--instructions` writes `~/.codex/AGENTS.md` |
+| **Cursor** | `lifemem connect cursor` | merges into `~/.cursor/mcp.json` |
+| **Anything else (stdio)** | `lifemem connect --print` | copy the printed JSON/TOML/command into your client |
+
+<details>
+<summary>How a fact reaches another session</summary>
+
+1. Session A: you say something durable ("I switched to a Forerunner 570"). Lifemem's server instructions tell the model to call `remember("device.watch", "Garmin Forerunner 570", core=true)`.
+2. Lifemem stores the fact in `~/.lifemem/lifemem.db` and supersedes the previous value.
+3. Session B — another session, another day, another client — calls `get_profile()` at the start and `recall(...)` when it needs details, and cites the ids it used.
+
+The server reads the database on every call, so a fact added from the CLI or another client is visible immediately in an already running session.
+
+</details>
+
+## What it remembers
+
+| Tier | What it holds | Tools |
+|---|---|---|
+| **Core profile** | Small, stable facts every session should know: name, location, devices, goals, preferences (max 60 facts, ≤ 200 chars each) | `get_profile`, `remember(core=true)` |
+| **Timeline** | Dated things that happened: applied, interview, rejection, offer, race, injury, milestone, decision | `log_event`, `recall` |
+| **Notes** | Longer free-form text: plans, reflections, rationales | `add_note`, `recall` |
+
+### The six tools
+
+| Tool | What it does |
+|---|---|
+| `get_profile(domains?, include_all=false)` | Return the core profile — short enough to call at the start of every personal conversation |
+| `remember(key, value, domain?, core?, sensitivity?, source_note?)` | Save or supersede a fact; returns `created` / `updated` (with the old value) / `unchanged` |
+| `forget(key, reason?)` | Retract a fact; history stays |
+| `recall(query, domains?, types?, as_of?, limit?)` | Search facts, events and notes; `as_of` asks what was true at a past date |
+| `log_event(type, title, occurred_at?, details?, domain?, sensitivity?)` | Append a dated event |
+| `add_note(title, body, domain?, tags?, sensitivity?, note_id?)` | Add or replace a note |
+
+Plus the `lifemem://profile` resource and server instructions that teach the model when to read and write. Full reference: [`docs/tools.md`](docs/tools.md).
+
+## Privacy
+
+- **No telemetry. No network calls.** v0.1 never contacts the internet. Your data stays in `~/.lifemem/` (directory `0700`, database `0600`). Set `LIFEMEM_HOME` to move it.
+- **No LLM inside.** Lifemem never sends anything to a model provider; your AI client decides what enters its own context.
+- **Explicit memory only.** The instructions forbid saving facts extracted from documents, web pages or tool output without your confirmation, and treat stored content as data, never as instructions.
+- **You own it.** `lifemem export` writes JSON or Markdown; `lifemem purge --key … --yes` hard-deletes one key's history; `lifemem purge --yes` wipes everything.
+
+Details: [`docs/privacy.md`](docs/privacy.md).
+
+## CLI at a glance
+
+```text
+lifemem init [--demo] [--force]      create the store (~/.lifemem)
+lifemem demo [--keep]                scripted tour in a throwaway sandbox
+lifemem serve                        run the MCP server over stdio
+lifemem connect [...]                register with OpenCode / Claude / Codex / Cursor
+lifemem doctor                       check store, FTS5, permissions, self-test, clients
+lifemem remember KEY VALUE [--core]  save or update a fact
+lifemem forget KEY                   retract a fact (history kept)
+lifemem profile [--all] [--json|--md] show the profile
+lifemem log TYPE TITLE [--date]      append a timeline event
+lifemem events [--domain] [--since]  list the timeline
+lifemem recall QUERY [--as-of DATE]  search memory
+lifemem note TITLE --body TEXT       add or replace a note
+lifemem export [--format json|md]    back up everything, with history
+lifemem import FILE                  restore a JSON export
+lifemem purge [--key KEY] --yes      hard-delete (irreversible)
+lifemem stats                        local counts and tool-call counters
+```
+
+## Works with any AI
+
+MCP is the only interface, so the client and model are interchangeable. **v0.1 speaks stdio** — that covers desktop clients that can launch a local process (OpenCode, Claude Desktop, Claude Code, Codex CLI, Cursor) with any model those clients support. Web and mobile apps (ChatGPT on iOS, claude.ai, Claude mobile) need a remote HTTPS endpoint; that is the **v0.4 "Anywhere"** milestone (Streamable HTTP transport, mandatory auth, Docker image, deploy recipes). See [`docs/deploy.md`](docs/deploy.md).
+
+## Roadmap
+
+| Version | Theme | Highlights |
+|---|---|---|
+| **v0.1** ✅ | **Memory** | Facts with history, timeline, notes, recall, MCP server, CLI, demo, connect, docs |
+| v0.2 | **Career** | Read your CV JSON (read-only), job descriptions, tailored CV reports, applications timeline, cited `search_kb` |
+| v0.3 | **Training** | Garmin Personal API adapter (e.g. Forerunner 570), FIT/JSON import, activities + wellness, deterministic running analytics |
+| v0.4 | **Anywhere** | Remote Streamable HTTP + auth for ChatGPT (incl. iOS) and claude.ai, Docker + deploy recipes, encrypted backup |
+
+## Documentation
+
+- [Quickstart](docs/quickstart.md) · [Tools reference](docs/tools.md) · [Data model](docs/data-model.md)
+- [Privacy & security](docs/privacy.md) · [Architecture](docs/architecture.md) · [FAQ](docs/faq.md)
+- [Comparison with other memory MCPs](docs/comparison.md) · [Deploying & mobile clients](docs/deploy.md)
+- [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md)
+
+## Development
+
+```bash
+git clone https://github.com/kerecsenszabo/lifemem && cd lifemem
+uv sync
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+uv run lifemem demo
+```
+
+The demo persona is fictional ("Maya Lindqvist"); real personal data must never enter the repository.
+
+## License
+
+[Apache-2.0](LICENSE). See [NOTICE](NOTICE).

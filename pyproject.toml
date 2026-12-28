@@ -1,0 +1,59 @@
+[project]
+name = "lifemem"
+version = "0.1.0"
+description = "Your life, remembered by any AI. An open-source MCP server for persistent, evidence-cited personal memory."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Kerecsen Szabó" }]
+keywords = ["mcp", "mcp-server", "memory", "personal-memory", "ai", "claude", "chatgpt", "opencode"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Utilities",
+]
+dependencies = [
+    "mcp>=2.4,<3",
+    "typer>=0.30,<1",
+    "rich>=15,<16",
+]
+
+[project.urls]
+Homepage = "https://github.com/kerecsenszabo/lifemem"
+Repository = "https://github.com/kerecsenszabo/lifemem"
+Issues = "https://github.com/kerecsenszabo/lifemem/issues"
+Changelog = "https://github.com/kerecsenszabo/lifemem/blob/main/CHANGELOG.md"
+
+[project.scripts]
+lifemem = "lifemem.cli:main"
+lifemem-mcp = "lifemem.mcp_server:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=9,<10",
+    "ruff>=0.17,<1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lifemem"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

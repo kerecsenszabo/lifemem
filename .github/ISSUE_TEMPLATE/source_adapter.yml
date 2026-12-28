@@ -1,0 +1,43 @@
+name: Source adapter idea
+description: Propose a new data source that should feed Lifemem (v0.2+)
+labels: ["enhancement", "source-adapter"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Source adapters read an external source and turn it into facts, events, notes or documents. They must be read-only towards the source, idempotent on re-run, explicit about provenance and sensitivity, and tested with synthetic fixtures only.
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      placeholder: Garmin Connect Personal API / CV JSON repo / job application tracker / calendar / ...
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: What data would it bring in?
+      description: Which facts, events, notes or documents — and which tools would read them?
+    validations:
+      required: true
+  - type: textarea
+    id: access
+    attributes:
+      label: How is the data accessed?
+      description: Official API, export files (FIT/JSON/CSV), local files… Include auth model, rate limits and terms you know of.
+    validations:
+      required: true
+  - type: textarea
+    id: questions
+    attributes:
+      label: Example questions this would unlock
+      placeholder: "Compare my last 8 weeks of running volume and resting HR."
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety
+      options:
+        - label: The integration can be read-only towards the source.
+          required: true
+        - label: I am not proposing to store credentials in the Lifemem database.
+          required: true

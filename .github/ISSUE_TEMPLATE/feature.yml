@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest an improvement or a new capability
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Lifemem is small on purpose (six tools, no LLM inside, local-first). Please explain the problem first — the smallest change that solves it is usually the best.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should Lifemem do? New tool, CLI command, data field, client support…?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Other MCP servers, manual workarounds, doing nothing?
+  - type: checkboxes
+    id: principles
+    attributes:
+      label: Fit with Lifemem's principles
+      options:
+        - label: It works without any LLM SDK or network call in the core (or the network use is opt-in and explicit).
+          required: true
+        - label: It does not require personal data in the public repository.
+          required: true

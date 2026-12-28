@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-08/server.schema.json",
+  "name": "io.github.kerecsenszabo/lifemem",
+  "description": "Your life, remembered by any AI. Local-first, evidence-cited personal memory: core profile facts with history, a dated timeline and notes, shared across any MCP client.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/kerecsenszabo/lifemem",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/kerecsenszabo/lifemem",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "lifemem",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "serve"
+        }
+      ]
+    }
+  ]
+}

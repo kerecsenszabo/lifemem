@@ -1,0 +1,71 @@
+# Architecture
+
+Lifemem is deliberately small: one service layer over SQLite, two thin adapters (CLI and MCP). The same core is meant to be reused by future adapters (HTTP transport in v0.4, career and fitness sources in v0.2/v0.3).
+
+```
+CLI (typer + rich)        MCP server (mcp SDK, stdio)        future: HTTP, ai-job-assistant
+        \                          |                                    /
+         \--------------->  memory.py  (service API)  <---------------/
+                                   |
+                         store.py  (SQLite + FTS5, migrations)
+                                   |
+                    ~/.lifemem/lifemem.db   +   profile.md (generated mirror)
+```
+
+## Modules (`src/lifemem/`)
+
+| Module | Responsibility |
+|---|---|
+| `config.py` | Data directory resolution (`LIFEMEM_HOME` → `~/.lifemem`), paths, permissions, version lookup |
+| `models.py` | Validation rules (keys, values, dates, limits), `LifememError(code, message)`, ID generation, JSON encoding |
+| `store.py` | SQLite connection, schema v1, `user_version` migrations, FTS5 triggers, counter helper |
+| `memory.py` | The service API: `get_profile`, `remember`, `forget`, `recall`, `log_event`, `add_note`, plus `list_*`, `export_data`, `import_data`, `purge`, `counts`, `stats_snapshot`, `render_profile_md`. No MCP or CLI imports |
+| `mcp_server.py` | `MCPServer` instance named `lifemem`: instructions, six tools with docstrings and annotations, `lifemem://profile` resource, stdio runner |
+| `cli.py` | Typer app: setup, memory commands, data commands |
+| `connect.py` | Client detection, config writers (JSON merge, TOML block), CLI-driven registration, instruction-file block |
+| `demo.py` | Synthetic persona ("Maya Lindqvist"), seeding, scripted two-session tour, sandbox cleanup |
+| `export.py` | Markdown export rendering |
+
+## Key design decisions
+
+**SQLite + FTS5 only.** One file, stdlib driver, zero network, instant startup, no embedding model to download or keep warm. FTS5 with the porter tokenizer handles the "what did I say about X" queries that dominate personal memory, with a substring fallback. Semantic search is a v0.4 option behind an interface, not a dependency.
+
+**Core API separate from transports.** `memory.py` returns plain dicts and raises `LifememError`. The MCP tools are one-line wrappers that translate `LifememError` into `{"ok": false, "error": {...}}`; the CLI prints rich output. A future HTTP transport or the `ai-job-assistant` integration imports `Memory` directly instead of duplicating rules.
+
+**Fresh connection per MCP call.** Each tool call opens the database from `LIFEMEM_HOME`, performs one transaction and closes it. This makes writes from the CLI, another client or another session visible immediately without restarting anything, and avoids stale in-process state. SQLite WAL mode plus `busy_timeout=5000` handles concurrent writers.
+
+**Supersede, never overwrite.** A fact's full history is rows. The partial unique index `facts_one_active ON facts(key) WHERE status = 'active'` guarantees one current value per key at the database level. `as_of` queries become a plain range predicate on `valid_from`/`valid_to`.
+
+**Triggers keep FTS in sync.** Insert/update/delete triggers on the three content tables mirror rows into `search_fts` in the same transaction, so the index can never drift from the data, and hard deletes (purge) automatically clean it.
+
+**Small tool surface.** Six tools keep the model's tool-selection problem easy and context cost low. `get_profile` is deliberately tiny (core facts only, hard limits of 60 facts × 200 chars) so calling it every session is cheap. Writing facts is explicit; the instructions tell the model exactly when to call which tool.
+
+**No LLM inside.** Provider independence is structural: switching from one model or client to another changes nothing on the Lifemem side.
+
+## Data flow: a fact across sessions
+
+```
+Session A (OpenCode, model X)              Session B (Claude Desktop, model Y)
+  user: "my watch is a Forerunner 570"       user: "how should I taper?"
+  -> remember("device.watch", ...)           -> get_profile()  (reads core facts)
+        |                                         -> recall("taper")
+        v                                              |
+  memory.remember()  --tx-->  facts + FTS triggers     v
+        |                    facts row (active)   memory.recall()  --FTS-->  hits with ids
+        v                    old row superseded          |
+  profile.md regenerated                          model answers, citing ids
+```
+
+## Transport roadmap
+
+- **v0.1** stdio (`lifemem serve`) — desktop clients spawn the process.
+- **v0.4** Streamable HTTP (`serve --transport http`), mandatory auth for non-loopback binds, remote sensitivity filtering, Docker image and deploy recipes so ChatGPT (incl. iOS) and claude.ai can reach a hosted instance.
+
+## Testing
+
+- Unit tests for every invariant and limit (`tests/test_memory.py`, `tests/test_store.py`).
+- Contract tests over real stdio with the MCP SDK client: tool list, instructions, annotations, input schemas, round-trips across server processes, live CLI writes, error shapes, resource read (`tests/test_mcp.py`).
+- CLI tests via Typer's `CliRunner` with an isolated `HOME` and `LIFEMEM_HOME` (`tests/test_cli.py`).
+- Connect tests against temporary homes and fake `opencode` / `claude` binaries (`tests/test_connect.py`).
+- Demo smoke tests (`tests/test_demo.py`).
+- Guardrails: synthetic-data-only check, no-network check, licence/docs/metadata check (`tests/test_guardrails.py`).

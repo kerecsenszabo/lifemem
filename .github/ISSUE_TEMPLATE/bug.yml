@@ -1,0 +1,55 @@
+name: Bug report
+description: Something does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Never paste real memories, personal data, tokens or `~/.lifemem` contents.** Reproduce with the synthetic demo persona or redact.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. uvx lifemem demo
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Lifemem version
+      placeholder: output of `lifemem --version`
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: AI client (if relevant)
+      placeholder: OpenCode 1.x / Claude Desktop / Claude Code / Codex / Cursor / other / CLI only
+  - type: input
+    id: environment
+    attributes:
+      label: OS and Python
+      placeholder: macOS 15, Python 3.14 / Ubuntu 24.04, Python 3.12
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`lifemem doctor` output (redacted)"
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed personal data, secrets and real memories from everything above.
+          required: true
