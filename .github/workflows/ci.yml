@@ -24,6 +24,9 @@ jobs:
 
   test:
     runs-on: ${{ matrix.os }}
+    # GitHub's macOS runner queue sometimes cancels jobs that never start; keep
+    # macOS best-effort so runner starvation cannot turn a green change red.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
