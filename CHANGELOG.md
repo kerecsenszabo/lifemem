@@ -6,6 +6,13 @@ All notable changes to Lifemem are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `lifemem career sync --cv-sensitivity` lets a public master CV be stored as `normal`
+  while generated reports remain private; re-syncing a tracked CV can update its sensitivity.
+- Generated reports carrying `source_cv_sha256` are linked to the matching CV version
+  (`cv_key`, `cv_document_id`, `cv_version`) in both `career sync` and
+  `career register-artifact`; `source_cv_ref` and `source_cv_schema_version` are kept.
+
 ## [0.2.0] - 2026-12-29
 
 The **Career** milestone, built on a generic documents layer that v0.5 health will reuse.

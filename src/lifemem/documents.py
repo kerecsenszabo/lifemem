@@ -298,10 +298,15 @@ def _report_extract(value: Any) -> dict[str, Any]:
         ("profile_fingerprint", "profile_fingerprint"),
         ("job_fingerprint", "job_fingerprint"),
         ("label", "label"),
+        ("source_cv_sha256", "source_cv_sha256"),
+        ("source_cv_ref", "source_cv_ref"),
     ):
         item = value.get(source)
         if isinstance(item, str) and item:
             extracted[target] = item[:300]
+    schema_version = value.get("source_cv_schema_version")
+    if isinstance(schema_version, int) and not isinstance(schema_version, bool):
+        extracted["source_cv_schema_version"] = schema_version
     if summary:
         extracted["report_summary"] = summary
     return extracted
@@ -636,7 +641,11 @@ class Documents:
                 kind,
                 title=document["title"] if document else title,
                 key=document["key"] if document else key,
-                sensitivity=document["sensitivity"] if document else sensitivity,
+                sensitivity=(
+                    sensitivity
+                    if sensitivity is not None
+                    else (document["sensitivity"] if document else None)
+                ),
                 metadata=metadata,
                 source="tracked",
             )
@@ -684,6 +693,28 @@ class Documents:
                     str(path.resolve()),
                 ),
             )
+
+    def find_version_by_content_hash(self, kind: str, content_hash: str) -> dict[str, Any] | None:
+        """Find the newest document version of a kind with an exact canonical hash."""
+        kind = _validate_kind(kind)
+        if not isinstance(content_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", content_hash):
+            return None
+        row = self._conn.execute(
+            "SELECT d.id AS document_id, d.key, d.title, v.version, v.content_hash "
+            "FROM document_versions v JOIN documents d ON d.id = v.document_id "
+            "WHERE d.kind = ? AND v.content_hash = ? "
+            "ORDER BY d.updated_at DESC, v.version DESC LIMIT 1",
+            (kind, content_hash),
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "document_id": row["document_id"],
+            "key": row["key"],
+            "title": row["title"],
+            "version": row["version"],
+            "content_hash": row["content_hash"],
+        }
 
     def find_by_metadata(
         self, kind: str, field: str, value: Any, *, expose: Sequence[str] | None = None

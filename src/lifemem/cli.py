@@ -31,7 +31,7 @@ from lifemem.demo import run_demo, seed_demo
 from lifemem.documents import Documents
 from lifemem.export import export_markdown
 from lifemem.memory import Memory
-from lifemem.models import LifememError, format_value
+from lifemem.models import LifememError, format_value, validate_sensitivity
 from lifemem.privacy import ALL_SENSITIVITIES
 
 app = typer.Typer(
@@ -1045,9 +1045,29 @@ def _job_file_metadata(text: str, slug: str) -> dict[str, Any]:
     return metadata
 
 
+def _link_report_cv(documents: Documents, report: dict[str, Any], metadata: dict[str, Any]) -> None:
+    """Attach the matching CV document/version when a report records its content hash."""
+    digest = report.get("source_cv_sha256")
+    if not isinstance(digest, str):
+        return
+    linked = documents.find_version_by_content_hash("cv", digest)
+    if linked is None:
+        return
+    metadata["cv_key"] = linked["key"]
+    metadata["cv_document_id"] = linked["document_id"]
+    metadata["cv_version"] = linked["version"]
+
+
 @career_app.command("sync")
 def career_sync(
     cv: Annotated[str | None, typer.Option("--cv", help="CV JSON file (or - for stdin).")] = None,
+    cv_sensitivity: Annotated[
+        str,
+        typer.Option(
+            "--cv-sensitivity",
+            help="Sensitivity for the master CV (default: private; use normal for a public CV).",
+        ),
+    ] = "private",
     jobs: Annotated[
         Path | None, typer.Option("--jobs", help="Directory of job-description .txt files.")
     ] = None,
@@ -1059,6 +1079,10 @@ def career_sync(
     """Read provided CV, JD and report paths, track them and version changed content."""
     if cv is None and jobs is None and reports is None:
         _fail("provide at least one of --cv, --jobs or --reports.")
+    try:
+        cv_sensitivity = validate_sensitivity(cv_sensitivity)
+    except LifememError as exc:
+        _fail(exc.message)
     synced: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     try:
@@ -1073,7 +1097,7 @@ def career_sync(
                                 "cv",
                                 content,
                                 key="cv:master",
-                                sensitivity="private",
+                                sensitivity=cv_sensitivity,
                                 metadata={"role": "master"},
                                 source="cli",
                             )
@@ -1085,7 +1109,7 @@ def career_sync(
                                 "cv",
                                 key="cv:master",
                                 title="CV",
-                                sensitivity="private",
+                                sensitivity=cv_sensitivity,
                                 metadata={"role": "master"},
                             )
                         )
@@ -1155,6 +1179,8 @@ def career_sync(
                             metadata["job_key"] = linked["key"]
                             metadata["job_slug"] = linked["metadata"].get("job_slug")
                             metadata["job_document_id"] = linked["id"]
+                    if isinstance(report, dict):
+                        _link_report_cv(documents, report, metadata)
                     label = report.get("label") if isinstance(report, dict) else None
                     title = (
                         label
@@ -1252,6 +1278,7 @@ def career_register_artifact(
         metadata["job_fingerprint"] = report["job_fingerprint"]
     try:
         with Documents() as documents:
+            _link_report_cv(documents, report, metadata)
             added = documents.add_file(
                 file,
                 "cv_report",

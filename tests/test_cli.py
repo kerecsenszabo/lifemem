@@ -475,3 +475,89 @@ def test_career_sync_imports_cv_jobs_and_matching_report(home, tmp_path):
     assert synced.exit_code == 0, _out(synced)
     updated = [item for item in json.loads(synced.output)["synced"] if item["key"] == "cv:master"]
     assert updated[0]["version"] == 2
+
+
+def _canonical_hash(value: object) -> str:
+    import hashlib
+
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def test_career_sync_public_cv_sensitivity_and_report_version_link(home, tmp_path):
+    cv_data = {
+        "schema_version": 1,
+        "name": "Maya Lindqvist",
+        "summary": "Public synthetic CV.",
+        "skills": ["Python", "SQL"],
+    }
+    cv = tmp_path / "cv.json"
+    cv.write_text(json.dumps(cv_data, indent=2), encoding="utf-8")
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    digest = _canonical_hash(cv_data)
+    report = {
+        "label": "Synthetic CV audit",
+        "source_cv_sha256": digest,
+        "source_cv_schema_version": 1,
+        "source_cv_ref": "kerecsen.xyz@abc123:data/cv.json",
+    }
+    (reports / "example-cv.report.json").write_text(json.dumps(report), encoding="utf-8")
+
+    # Existing tracked CVs can move from private to normal when explicitly requested.
+    first = _invoke("career", "sync", "--cv", str(cv), "--json")
+    assert first.exit_code == 0, _out(first)
+    listed = json.loads(_invoke("documents", "list", "--json").output)["documents"]
+    assert listed[0]["sensitivity"] == "private"
+
+    synced = _invoke(
+        "career",
+        "sync",
+        "--cv",
+        str(cv),
+        "--cv-sensitivity",
+        "normal",
+        "--reports",
+        str(reports),
+        "--json",
+    )
+    assert synced.exit_code == 0, _out(synced)
+    documents = json.loads(_invoke("documents", "list", "--json").output)["documents"]
+    cv_doc = next(doc for doc in documents if doc["key"] == "cv:master")
+    report_doc = next(doc for doc in documents if doc["kind"] == "cv_report")
+    assert cv_doc["sensitivity"] == "normal"
+    assert cv_doc["current_version"] == 1
+    assert report_doc["sensitivity"] == "private"
+    metadata = report_doc["metadata"]
+    assert metadata["cv_key"] == "cv:master"
+    assert metadata["cv_version"] == 1
+    assert metadata["cv_document_id"] == cv_doc["id"]
+    assert metadata["source_cv_sha256"] == digest
+    assert metadata["source_cv_schema_version"] == 1
+    assert metadata["source_cv_ref"] == "kerecsen.xyz@abc123:data/cv.json"
+
+    # Default MCP/kb exposure now sees the public CV but not the private report.
+    hits = json.loads(_invoke("kb", "search", "Maya", "--json").output)["hits"]
+    assert {hit["kind"] for hit in hits} == {"cv"}
+
+
+def test_career_register_artifact_links_matching_cv_version(home, tmp_path):
+    cv_data = {"name": "Maya Lindqvist", "skills": ["Python"]}
+    cv = tmp_path / "cv.json"
+    cv.write_text(json.dumps(cv_data), encoding="utf-8")
+    synced = _invoke("career", "sync", "--cv", str(cv), "--cv-sensitivity", "normal", "--json")
+    assert synced.exit_code == 0, _out(synced)
+    report = tmp_path / "example-cv.report.json"
+    report.write_text(
+        json.dumps({"label": "Synthetic CV audit", "source_cv_sha256": _canonical_hash(cv_data)}),
+        encoding="utf-8",
+    )
+
+    registered = _invoke(
+        "career", "register-artifact", "--job", "example-labs", "--file", str(report), "--json"
+    )
+    assert registered.exit_code == 0, _out(registered)
+    documents = json.loads(_invoke("documents", "list", "--json").output)["documents"]
+    report_doc = next(doc for doc in documents if doc["kind"] == "cv_report")
+    assert report_doc["metadata"]["cv_key"] == "cv:master"
+    assert report_doc["metadata"]["cv_version"] == 1

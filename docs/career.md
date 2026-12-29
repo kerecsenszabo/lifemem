@@ -6,7 +6,7 @@ The career tools are conventions on top of that layer:
 
 | Kind | Typical source | Default sensitivity |
 |---|---|---|
-| `cv` | `kerecsen.xyz/data/cv.json` | `private` |
+| `cv` | `kerecsen.xyz/data/cv.json` | `private` (`normal` for a public master CV) |
 | `job_description` | `ai-job-assistant/data/job_descriptions/*.txt` | `normal` |
 | `cv_report` | `ai-job-assistant/output/*.report.json` | `private` |
 | `text`, `markdown`, `json` | anything you supply | `normal` |
@@ -51,14 +51,14 @@ git show HEAD:data/cv.json | lifemem documents add - --kind cv --key cv:master -
 ## Career sync convenience
 
 ```bash
-lifemem career sync --cv ../kerecsen.xyz/data/cv.json \
+lifemem career sync --cv ../kerecsen.xyz/data/cv.json --cv-sensitivity normal \
   --jobs ../ai-job-assistant/data/job_descriptions \
   --reports ../ai-job-assistant/output
 ```
 
-- CV: tracked under `cv:master`, private.
+- CV: tracked under `cv:master`, private by default. Pass `--cv-sensitivity normal` when the master CV is already public (for example the kerecsen.xyz site); changing the option updates an existing tracked CV's sensitivity. The kerecsen.xyz git hook uses `normal`.
 - Job descriptions: each `*.txt` becomes a `job_description` with key `job:<filename-stem>`. Leading `Company:`, `Title:`, `Location:`, `URL:` and `Posted:` header lines are copied to metadata; nothing is guessed from the prose. You can enrich metadata later with the generic tools.
-- Reports: `*.report.json` files become private `cv_report` documents. A report is linked to a job by metadata when its `job_fingerprint` equals the SHA-256 of the stripped job-description text. Otherwise it remains searchable but unlinked.
+- Reports: `*.report.json` files become private `cv_report` documents. A report is linked to a job by metadata when its `job_fingerprint` equals the SHA-256 of the stripped job-description text. If the report carries `source_cv_sha256` (written by `ai-job-assistant`), it is also linked to the matching CV document and version through `cv_key`, `cv_document_id` and `cv_version`. Otherwise it remains searchable but unlinked. `source_cv_ref` and `source_cv_schema_version` are kept as metadata.
 - Sources are opened read-only.
 
 Generated report registration is available for local automation:
@@ -68,7 +68,7 @@ lifemem career register-artifact --job example-labs \
   --file output/example-labs-cv.report.json --generated-at 2026-12-29 --json
 ```
 
-It adds/updates a private report document and, only when the content is new, logs a private `cv_generated` event. This records local generation work, not application status. The CLI is optional: Lifemem never imports or requires `ai-job-assistant`.
+It adds/updates a private report document and, only when the content is new, logs a private `cv_generated` event. When the report's `source_cv_sha256` matches an already remembered CV version, the report gets the same `cv_key`, `cv_document_id` and `cv_version` links. This records local generation work, not application status. The CLI is optional: Lifemem never imports or requires `ai-job-assistant`.
 
 ## Searching and citing
 
@@ -78,7 +78,7 @@ It adds/updates a private report document and, only when the content is new, log
 {"document_id": "d_…", "version": 2, "page": 3, "anchor": "/skills", "text": "…"}
 ```
 
-CVs and reports are private, so default MCP clients see only normal job descriptions. To let an AI client read career documents too, set `LIFEMEM_EXPOSE_SENSITIVITY=normal,private` (or `all`) in the server environment. The owner CLI (`documents list/search/show`) always shows everything.
+CVs and reports are private by default, so default MCP clients see only normal documents such as job descriptions. A public master CV synced with `--cv-sensitivity normal` is visible under the default policy while generated reports stay private. To let an AI client read private career documents too, set `LIFEMEM_EXPOSE_SENSITIVITY=normal,private` (or `all`) in the server environment. The owner CLI (`documents list/search/show`) always shows everything.
 
 ```bash
 lifemem kb search "Python SQL" --json
