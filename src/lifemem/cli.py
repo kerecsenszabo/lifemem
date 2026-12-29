@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import shlex
 import sqlite3
+import sys
 import tempfile
 from pathlib import Path
 from typing import Annotated, Any, NoReturn
@@ -25,6 +28,7 @@ from lifemem.connect import (
     snippet,
 )
 from lifemem.demo import run_demo, seed_demo
+from lifemem.documents import Documents
 from lifemem.export import export_markdown
 from lifemem.memory import Memory
 from lifemem.models import LifememError, format_value
@@ -248,12 +252,16 @@ def doctor() -> None:
             with Memory() as memory:
                 integrity = memory._conn.execute("PRAGMA integrity_check").fetchone()[0]
                 content = memory.counts()
+            with Documents() as documents:
+                doc_counts = documents.counts()
             if integrity == "ok":
                 add(
                     "Database",
                     "pass",
                     f"{content['active_facts']} active facts ({content['core_facts']} core), "
-                    f"{content['events']} events, {content['notes']} notes",
+                    f"{content['events']} events, {content['notes']} notes, "
+                    f"{doc_counts['documents']} documents "
+                    f"({doc_counts['document_versions']} versions)",
                 )
             else:
                 add("Database", "fail", f"integrity check: {integrity}")
@@ -618,6 +626,671 @@ def note(
     console.print(f"[green]{verb} note[/green] {title!r}  [dim]({result['note_id']})[/dim]")
 
 
+# -- documents and career commands --------------------------------------
+
+documents_app = typer.Typer(
+    help="Remember, search, track and version documents (CVs, job descriptions, reports)."
+)
+career_app = typer.Typer(help="Import the CV, job descriptions and generated CV reports.")
+kb_app = typer.Typer(help="Client-facing knowledge-base access (respects the exposure policy).")
+app.add_typer(documents_app, name="documents")
+app.add_typer(career_app, name="career")
+app.add_typer(kb_app, name="kb")
+
+
+def _metadata_arg(raw: str | None) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError:
+        _fail("--metadata must be a JSON object.")
+    if not isinstance(value, dict):
+        _fail("--metadata must be a JSON object.")
+    return value
+
+
+def _print_document_result(result: dict[str, Any], json_out: bool) -> None:
+    if json_out:
+        _show(result)
+        return
+    verb = {
+        "created": "Remembered",
+        "updated": "Updated",
+        "unchanged": "Unchanged",
+    }[result["status"]]
+    console.print(
+        f"[green]{verb}[/green] document {result['key']}  "
+        f"[dim]({result['document_id']} v{result['version']}, "
+        f"{result['page_count']} page(s))[/dim]"
+    )
+
+
+@documents_app.command("add")
+def documents_add(
+    path: Annotated[
+        str, typer.Argument(help="UTF-8/JSON file, a directory of such files, or - for stdin.")
+    ],
+    kind: Annotated[str, typer.Option("--kind", help="Document kind, e.g. text, cv, cv_report.")],
+    title: Annotated[str | None, typer.Option("--title", help="Human-readable title.")] = None,
+    key: Annotated[
+        str | None, typer.Option("--key", help="Stable identity; reuse it to add a new version.")
+    ] = None,
+    sensitivity: Annotated[
+        str | None, typer.Option("--sensitivity", help="normal, private or health.")
+    ] = None,
+    metadata: Annotated[
+        str | None, typer.Option("--metadata", help="JSON object with document metadata.")
+    ] = None,
+    track: Annotated[
+        bool, typer.Option("--track", help="Bind the file path so `documents sync` updates it.")
+    ] = False,
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """Remember a file (or supplied text) as a document. Existing keys get a new version."""
+    parsed_metadata = _metadata_arg(metadata)
+    try:
+        with Documents() as documents:
+            if path == "-":
+                if track:
+                    _fail("--track cannot be used with stdin (there is no path to track).")
+                content = sys.stdin.read()
+                result = documents.add_document(
+                    title or "Untitled document",
+                    kind,
+                    content,
+                    key=key,
+                    sensitivity=sensitivity,
+                    metadata=parsed_metadata,
+                    source="cli",
+                )
+            else:
+                file_path = Path(path).expanduser()
+                if file_path.is_dir():
+                    results: list[dict[str, Any]] = []
+                    errors: list[dict[str, Any]] = []
+                    for candidate in sorted(file_path.rglob("*")):
+                        if not candidate.is_file() or candidate.suffix.lower() not in {
+                            ".txt",
+                            ".md",
+                            ".json",
+                        }:
+                            continue
+                        try:
+                            if track:
+                                results.append(
+                                    documents.track(
+                                        candidate,
+                                        kind,
+                                        key=key,
+                                        title=candidate.stem if title is None else title,
+                                        sensitivity=sensitivity,
+                                        metadata=parsed_metadata,
+                                    )
+                                )
+                            else:
+                                results.append(
+                                    documents.add_file(
+                                        candidate,
+                                        kind,
+                                        title=candidate.stem if title is None else title,
+                                        key=key,
+                                        sensitivity=sensitivity,
+                                        metadata=parsed_metadata,
+                                        source="cli",
+                                    )
+                                )
+                        except LifememError as exc:
+                            errors.append(
+                                {"file": candidate.name, "code": exc.code, "message": exc.message}
+                            )
+                    if json_out:
+                        _show({"ok": not errors, "results": results, "errors": errors})
+                    else:
+                        console.print(
+                            f"[green]Processed[/green] {len(results)} file(s), "
+                            f"{len(errors)} error(s)."
+                        )
+                        for error in errors:
+                            err_console.print(f"  [red]{error['file']}[/red]: {error['message']}")
+                    if errors:
+                        raise typer.Exit(1)
+                    return
+                if track:
+                    result = documents.track(
+                        file_path,
+                        kind,
+                        key=key,
+                        title=title,
+                        sensitivity=sensitivity,
+                        metadata=parsed_metadata,
+                    )
+                else:
+                    result = documents.add_file(
+                        file_path,
+                        kind,
+                        title=title,
+                        key=key,
+                        sensitivity=sensitivity,
+                        metadata=parsed_metadata,
+                        source="cli",
+                    )
+    except LifememError as exc:
+        _fail(exc.message)
+    _print_document_result(result, json_out)
+
+
+@documents_app.command("track")
+def documents_track(
+    path: Annotated[Path, typer.Argument(help="Local file to track.")],
+    kind: Annotated[str, typer.Option("--kind", help="Document kind.")],
+    key: Annotated[str | None, typer.Option("--key", help="Stable document key.")] = None,
+    title: Annotated[str | None, typer.Option("--title", help="Title.")] = None,
+    sensitivity: Annotated[
+        str | None, typer.Option("--sensitivity", help="normal, private or health.")
+    ] = None,
+    metadata: Annotated[
+        str | None, typer.Option("--metadata", help="JSON object with document metadata.")
+    ] = None,
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """Track a local file by path; later `documents sync` versions it when content changes."""
+    try:
+        with Documents() as documents:
+            result = documents.track(
+                path,
+                kind,
+                key=key,
+                title=title,
+                sensitivity=sensitivity,
+                metadata=_metadata_arg(metadata),
+            )
+    except LifememError as exc:
+        _fail(exc.message)
+    _print_document_result(result, json_out)
+
+
+@documents_app.command("sync")
+def documents_sync(
+    paths: Annotated[list[Path] | None, typer.Argument(help="Tracked file(s) to sync.")] = None,
+    all_sources: Annotated[bool, typer.Option("--all", help="Sync every tracked file.")] = False,
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """Re-read tracked files and add immutable versions for changed content."""
+    if not paths and not all_sources:
+        _fail("pass a tracked path or use --all.")
+    results: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    try:
+        with Documents() as documents:
+            if all_sources:
+                outcome = documents.sync(all_sources=True)
+                results.extend(outcome["synced"])
+                errors.extend(outcome["errors"])
+            else:
+                for path in paths or []:
+                    try:
+                        outcome = documents.sync(path)
+                        results.extend(outcome["synced"])
+                        errors.extend(outcome["errors"])
+                    except LifememError as exc:
+                        errors.append({"path": str(path), "code": exc.code, "message": exc.message})
+    except LifememError as exc:
+        _fail(exc.message)
+    payload = {"ok": not errors, "synced": results, "errors": errors}
+    if json_out:
+        _show(payload)
+    else:
+        console.print(f"[green]Synced[/green] {len(results)} document(s), {len(errors)} error(s).")
+        for error in errors:
+            label = error.get("key") or error.get("path") or "document"
+            err_console.print(f"  [red]{label}[/red]: {error['message']}")
+    if errors:
+        raise typer.Exit(1)
+
+
+@documents_app.command("sources")
+def documents_sources(
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """List tracked local files (owner-only view; paths are never exposed over MCP)."""
+    try:
+        with Documents() as documents:
+            sources = documents.list_sources()
+    except LifememError as exc:
+        _fail(exc.message)
+    if json_out:
+        _show({"ok": True, "sources": sources})
+        return
+    if not sources:
+        console.print(
+            "No tracked files yet. Use [cyan]lifemem documents track FILE --kind …[/cyan]."
+        )
+        return
+    table = Table(title=f"Tracked sources · {len(sources)}")
+    table.add_column("Key", style="bold")
+    table.add_column("Kind", style="magenta")
+    table.add_column("Path", overflow="fold")
+    table.add_column("Last sync", style="dim")
+    for source in sources:
+        table.add_row(
+            source["key"], source["kind"], source["path"], str(source["last_synced_at"] or "—")
+        )
+    console.print(table)
+
+
+@documents_app.command("untrack")
+def documents_untrack(
+    path: Annotated[Path, typer.Argument(help="Tracked file path.")],
+) -> None:
+    """Stop tracking a path; the remembered document and versions stay stored."""
+    try:
+        with Documents() as documents:
+            documents.untrack(path)
+    except LifememError as exc:
+        _fail(exc.message)
+    console.print(f"[green]Untracked[/green] {path}")
+
+
+@documents_app.command("list")
+def documents_list(
+    kind: Annotated[str | None, typer.Option("--kind", help="Filter by document kind.")] = None,
+    query: Annotated[str | None, typer.Option("--query", help="Search title/key/metadata.")] = None,
+    limit: Annotated[int, typer.Option("--limit", min=1, max=50, help="Maximum documents.")] = 20,
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """List remembered documents (owner view: includes private and health documents)."""
+    try:
+        with Documents() as documents:
+            result = documents.list_documents(
+                kind=kind, query=query, limit=limit, expose=ALL_SENSITIVITIES
+            )
+    except LifememError as exc:
+        _fail(exc.message)
+    if json_out:
+        _show(result)
+        return
+    if not result["documents"]:
+        console.print("No documents yet. Use [cyan]lifemem documents add FILE --kind …[/cyan].")
+        return
+    table = Table(title=f"Documents · {result['count']}")
+    table.add_column("ID", style="dim")
+    table.add_column("Kind", style="magenta")
+    table.add_column("Title", style="bold", overflow="fold")
+    table.add_column("Key", style="dim", overflow="fold")
+    table.add_column("Ver", justify="right")
+    table.add_column("Sens", style="dim")
+    for document in result["documents"]:
+        table.add_row(
+            document["id"],
+            document["kind"],
+            document["title"],
+            document["key"],
+            f"{document['current_version']} ({document['versions']})",
+            document["sensitivity"],
+        )
+    console.print(table)
+
+
+@documents_app.command("search")
+def documents_search(
+    query: Annotated[str, typer.Argument(help="What to look for.")],
+    kind: Annotated[
+        list[str] | None, typer.Option("--kind", help="Limit to a document kind (repeatable).")
+    ] = None,
+    limit: Annotated[int, typer.Option("--limit", min=1, max=20, help="Maximum hits.")] = 8,
+    json_out: Annotated[
+        bool, typer.Option("--json", help="Print JSON (same shape as MCP).")
+    ] = False,
+) -> None:
+    """Search document pages and print citations (owner view: all sensitivities)."""
+    try:
+        with Documents() as documents:
+            result = documents.search_kb(query, kinds=kind, limit=limit, expose=ALL_SENSITIVITIES)
+    except LifememError as exc:
+        _fail(exc.message)
+    if json_out:
+        _show(result)
+        return
+    hits = result["hits"]
+    if not hits:
+        console.print(f"No document matches for {query!r}.")
+        return
+    table = Table(title=f"Documents · {query!r} · {len(hits)} hits")
+    table.add_column("Citation", style="dim", no_wrap=True)
+    table.add_column("Kind", style="magenta", no_wrap=True)
+    table.add_column("Title", style="bold", overflow="fold")
+    table.add_column("Evidence", overflow="fold")
+    for hit in hits:
+        citation = f"{hit['document_id']} v{hit['version']} p{hit['page']}"
+        table.add_row(citation, hit["kind"], hit["title"], hit["text"])
+    console.print(table)
+
+
+@documents_app.command("show")
+def documents_show(
+    document_id: Annotated[str, typer.Argument(help="Document id or key.")],
+    version: Annotated[int | None, typer.Option("--version", help="Specific version.")] = None,
+    page: Annotated[int | None, typer.Option("--page", help="One page only.")] = None,
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """Read a document version with page-cited text (owner view)."""
+    try:
+        with Documents() as documents:
+            result = documents.get_document(
+                document_id, version=version, page=page, expose=ALL_SENSITIVITIES
+            )
+    except LifememError as exc:
+        _fail(exc.message)
+    if json_out:
+        _show(result)
+        return
+    document = result["document"]
+    info = result["version"]
+    console.print(
+        f"[bold]{document['title']}[/bold] · {document['kind']} · {document['id']} "
+        f"v{info['number']} · {document['sensitivity']}"
+    )
+    for item in result["pages"]:
+        anchor = f" · {item['anchor']}" if item.get("anchor") else ""
+        console.print(f"[dim]--- page {item['page']}{anchor} ---[/dim]")
+        console.print(item["text"])
+
+
+@documents_app.command("purge")
+def documents_purge(
+    document_id: Annotated[str, typer.Argument(help="Document id or key.")],
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Confirm the irreversible hard delete.")
+    ] = False,
+) -> None:
+    """Hard-delete a document, all its versions, pages, sources and unreferenced blobs."""
+    if not yes:
+        _fail("document purge is irreversible; re-run with --yes to confirm.")
+    try:
+        with Documents() as documents:
+            result = documents.purge_document(document_id)
+    except LifememError as exc:
+        _fail(exc.message)
+    deleted = ", ".join(f"{count} {name}" for name, count in result["deleted"].items())
+    console.print(f"[red]Purged[/red] {result['scope']}: {deleted}")
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9_-]+", "-", value.lower()).strip("-")
+    return slug or "job"
+
+
+def _job_file_metadata(text: str, slug: str) -> dict[str, Any]:
+    metadata: dict[str, Any] = {
+        "job_slug": slug,
+        "job_fingerprint": hashlib.sha256(text.strip().encode("utf-8")).hexdigest(),
+    }
+    labels = {
+        "company": "company",
+        "title": "job_title",
+        "location": "location",
+        "url": "url",
+        "posted": "posted_at",
+        "posted_at": "posted_at",
+    }
+    for line in text.splitlines()[:30]:
+        if not line.strip():
+            continue
+        match = re.match(
+            r"^(company|title|location|url|posted(?:_at)?):\s*(.+)$", line.strip(), re.I
+        )
+        if match:
+            metadata[labels[match.group(1).lower()]] = match.group(2).strip()
+    return metadata
+
+
+@career_app.command("sync")
+def career_sync(
+    cv: Annotated[str | None, typer.Option("--cv", help="CV JSON file (or - for stdin).")] = None,
+    jobs: Annotated[
+        Path | None, typer.Option("--jobs", help="Directory of job-description .txt files.")
+    ] = None,
+    reports: Annotated[
+        Path | None, typer.Option("--reports", help="Directory of *.report.json files.")
+    ] = None,
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """Read provided CV, JD and report paths, track them and version changed content."""
+    if cv is None and jobs is None and reports is None:
+        _fail("provide at least one of --cv, --jobs or --reports.")
+    synced: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    try:
+        with Documents() as documents:
+            if cv is not None:
+                try:
+                    if cv == "-":
+                        content = sys.stdin.read()
+                        synced.append(
+                            documents.add_document(
+                                "CV",
+                                "cv",
+                                content,
+                                key="cv:master",
+                                sensitivity="private",
+                                metadata={"role": "master"},
+                                source="cli",
+                            )
+                        )
+                    else:
+                        synced.append(
+                            documents.track(
+                                Path(cv),
+                                "cv",
+                                key="cv:master",
+                                title="CV",
+                                sensitivity="private",
+                                metadata={"role": "master"},
+                            )
+                        )
+                except LifememError as exc:
+                    errors.append({"source": "cv", "code": exc.code, "message": exc.message})
+
+            if jobs is not None:
+                if not jobs.is_dir():
+                    _fail(f"--jobs must be a directory: {jobs}")
+                for file_path in sorted(jobs.glob("*.txt")):
+                    try:
+                        text = file_path.read_text(encoding="utf-8")
+                    except OSError as exc:
+                        errors.append(
+                            {
+                                "source": file_path.name,
+                                "code": "invalid_argument",
+                                "message": str(exc),
+                            }
+                        )
+                        continue
+                    slug = _slugify(file_path.stem)
+                    metadata = _job_file_metadata(text, slug)
+                    try:
+                        synced.append(
+                            documents.track(
+                                file_path,
+                                "job_description",
+                                key=f"job:{slug}",
+                                title=str(metadata.get("job_title") or slug),
+                                sensitivity="normal",
+                                metadata=metadata,
+                            )
+                        )
+                    except LifememError as exc:
+                        errors.append(
+                            {"source": file_path.name, "code": exc.code, "message": exc.message}
+                        )
+
+            if reports is not None:
+                if not reports.is_dir():
+                    _fail(f"--reports must be a directory: {reports}")
+                for file_path in sorted(reports.glob("*.report.json")):
+                    try:
+                        report = json.loads(file_path.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError) as exc:
+                        errors.append(
+                            {
+                                "source": file_path.name,
+                                "code": "invalid_argument",
+                                "message": str(exc),
+                            }
+                        )
+                        continue
+                    fingerprint = (
+                        report.get("job_fingerprint") if isinstance(report, dict) else None
+                    )
+                    metadata: dict[str, Any] = {}
+                    if isinstance(fingerprint, str) and fingerprint:
+                        linked = documents.find_by_metadata(
+                            "job_description",
+                            "job_fingerprint",
+                            fingerprint,
+                            expose=ALL_SENSITIVITIES,
+                        )
+                        if linked is not None:
+                            metadata["job_key"] = linked["key"]
+                            metadata["job_slug"] = linked["metadata"].get("job_slug")
+                            metadata["job_document_id"] = linked["id"]
+                    label = report.get("label") if isinstance(report, dict) else None
+                    title = (
+                        label
+                        if isinstance(label, str) and label.strip()
+                        else file_path.name.removesuffix(".report.json")
+                    )
+                    try:
+                        synced.append(
+                            documents.track(
+                                file_path,
+                                "cv_report",
+                                key=f"cv_report:{_slugify(file_path.name.removesuffix('.report.json'))}",
+                                title=title,
+                                sensitivity="private",
+                                metadata=metadata,
+                            )
+                        )
+                    except LifememError as exc:
+                        errors.append(
+                            {"source": file_path.name, "code": exc.code, "message": exc.message}
+                        )
+    except LifememError as exc:
+        _fail(exc.message)
+    payload = {"ok": not errors, "synced": synced, "errors": errors}
+    if json_out:
+        _show(payload)
+    else:
+        console.print(
+            f"[green]Career sync[/green] · {len(synced)} document(s), {len(errors)} error(s)."
+        )
+        for item in synced:
+            console.print(
+                f"  {item['key']} → {item['document_id']} v{item['version']} "
+                f"({item['status']}, {item['page_count']} page(s))"
+            )
+        for error in errors:
+            err_console.print(f"  [red]{error['source']}[/red]: {error['message']}")
+    if errors:
+        raise typer.Exit(1)
+
+
+@kb_app.command("search")
+def kb_search(
+    query: Annotated[str, typer.Argument(help="What to look for.")],
+    kind: Annotated[
+        list[str] | None, typer.Option("--kind", help="Limit to a document kind (repeatable).")
+    ] = None,
+    limit: Annotated[int, typer.Option("--limit", min=1, max=20, help="Maximum hits.")] = 8,
+    json_out: Annotated[
+        bool, typer.Option("--json", help="Print JSON (same shape as MCP).")
+    ] = False,
+) -> None:
+    """Search documents as an AI client would, obeying LIFEMEM_EXPOSE_SENSITIVITY."""
+    try:
+        with Documents() as documents:
+            result = documents.search_kb(query, kinds=kind, limit=limit)
+    except LifememError as exc:
+        _fail(exc.message)
+    if json_out:
+        _show(result)
+        return
+    hits = result["hits"]
+    if not hits:
+        console.print(f"No visible document matches for {query!r}.")
+        return
+    for hit in hits:
+        citation = f"{hit['document_id']} v{hit['version']} p{hit['page']}"
+        console.print(f"[dim]{citation}[/dim] [bold]{hit['title']}[/bold]\n{hit['text']}\n")
+
+
+@career_app.command("register-artifact")
+def career_register_artifact(
+    job: Annotated[str, typer.Option("--job", help="Job slug or job:<slug> key.")],
+    file: Annotated[Path, typer.Option("--file", help="Generated *.report.json file.")],
+    title: Annotated[str | None, typer.Option("--title", help="Artifact title.")] = None,
+    generated_at: Annotated[
+        str | None, typer.Option("--generated-at", help="ISO date/timestamp of generation.")
+    ] = None,
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """Register a generated CV report and log a private cv_generated event."""
+    slug = job.removeprefix("job:")
+    try:
+        raw = file.read_text(encoding="utf-8")
+        report = json.loads(raw)
+    except (OSError, json.JSONDecodeError) as exc:
+        _fail(f"cannot read report JSON: {exc}")
+    if not isinstance(report, dict):
+        _fail("report JSON must be an object.")
+    artifact_title = title or (
+        report.get("label") if isinstance(report.get("label"), str) else file.stem
+    )
+    metadata: dict[str, Any] = {"job_slug": slug, "job_key": f"job:{slug}"}
+    if isinstance(report.get("job_fingerprint"), str):
+        metadata["job_fingerprint"] = report["job_fingerprint"]
+    try:
+        with Documents() as documents:
+            added = documents.add_file(
+                file,
+                "cv_report",
+                title=str(artifact_title),
+                key=f"cv_report:{slug}:{_slugify(file.name.removesuffix('.report.json'))}",
+                sensitivity="private",
+                metadata=metadata,
+                source="cli",
+            )
+            with Memory() as memory:
+                event_id = None
+                if added["status"] != "unchanged":
+                    event = memory.log_event(
+                        "cv_generated",
+                        f"Generated CV report: {artifact_title}"[:200],
+                        occurred_at=generated_at,
+                        details={
+                            "job_key": f"job:{slug}",
+                            "job_slug": slug,
+                            "document_id": added["document_id"],
+                            "version": added["version"],
+                        },
+                        domain="career",
+                        sensitivity="private",
+                        source="cli",
+                    )
+                    event_id = event["event_id"]
+    except LifememError as exc:
+        _fail(exc.message)
+    result = {"ok": True, **added, "event_id": event_id}
+    if json_out:
+        _show(result)
+        return
+    console.print(
+        f"[green]Registered[/green] {added['key']} → {added['document_id']} "
+        f"v{added['version']} [dim](event: {event_id or 'already registered'})[/dim]"
+    )
+
+
 # -- data commands -------------------------------------------------------
 
 
@@ -697,6 +1370,8 @@ def privacy() -> None:
     try:
         with Memory() as memory:
             report = memory.privacy_report()
+        with Documents() as documents:
+            document_counts = documents.privacy_counts()
         dir_mode = oct(home.stat().st_mode & 0o777)
         db_mode = oct(config.db_path(home).stat().st_mode & 0o777)
     except (LifememError, OSError) as exc:
@@ -712,6 +1387,7 @@ def privacy() -> None:
     table.add_column("Facts", justify="right")
     table.add_column("Events", justify="right")
     table.add_column("Notes", justify="right")
+    table.add_column("Documents", justify="right")
     table.add_column("AI can see")
     for name in ("normal", "private", "health"):
         shown = "[green]yes[/green]" if name in report["exposed_to_ai"] else "[yellow]no[/yellow]"
@@ -720,6 +1396,7 @@ def privacy() -> None:
             str(report["content"]["facts"][name]),
             str(report["content"]["events"][name]),
             str(report["content"]["notes"][name]),
+            str(document_counts[name]),
             shown,
         )
     console.print(table)
@@ -739,13 +1416,15 @@ def stats() -> None:
     try:
         with Memory() as memory:
             snapshot = memory.stats_snapshot()
+        with Documents() as documents:
+            document_counts = documents.counts()
     except LifememError as exc:
         _fail(exc.message)
     console.print(f"[bold]Lifemem stats[/bold] · {snapshot['home']}")
     content = Table(box=None, show_header=True, pad_edge=False)
     content.add_column("Content")
     content.add_column("Count", justify="right")
-    for name, value in snapshot["content"].items():
+    for name, value in {**snapshot["content"], **document_counts}.items():
         content.add_row(name.replace("_", " "), str(value))
     console.print(content)
     if snapshot["calls"]:

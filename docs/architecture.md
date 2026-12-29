@@ -18,9 +18,10 @@ CLI (typer + rich)        MCP server (mcp SDK, stdio)        future: HTTP, ai-jo
 |---|---|
 | `config.py` | Data directory resolution (`LIFEMEM_HOME` → `~/.lifemem`), paths, permissions, version lookup |
 | `models.py` | Validation rules (keys, values, dates, limits), `LifememError(code, message)`, ID generation, JSON encoding |
-| `store.py` | SQLite connection, schema v1, `user_version` migrations, FTS5 triggers, counter helper |
-| `memory.py` | The service API: `get_profile`, `remember`, `forget`, `recall`, `log_event`, `add_note`, plus `list_*`, `export_data`, `import_data`, `purge`, `counts`, `stats_snapshot`, `render_profile_md`. No MCP or CLI imports |
-| `mcp_server.py` | `MCPServer` instance named `lifemem`: instructions, six tools with docstrings and annotations, `lifemem://profile` resource, stdio runner |
+| `store.py` | SQLite connection, schema v2, `user_version` migrations, memory and document FTS5 triggers, counter helper |
+| `memory.py` | The memory service API: `get_profile`, `remember`, `forget`, `recall`, `log_event`, `add_note`, plus `list_*`, `export_data`, `import_data`, `purge`, `counts`, `stats_snapshot`, `render_profile_md`. No MCP or CLI imports |
+| `documents.py` | Generic document service: stable documents, immutable versions, page rendering, owner-only original blobs, tracked file sources, page-cited search, export/import/purge. No MCP or CLI imports |
+| `mcp_server.py` | `MCPServer` instance named `lifemem`: instructions, ten tools (six memory, four document) with docstrings and annotations, `lifemem://profile` resource, stdio runner |
 | `cli.py` | Typer app: setup, memory commands, data commands |
 | `connect.py` | Client detection, config writers (JSON merge, TOML block), CLI-driven registration, instruction-file block |
 | `demo.py` | Synthetic persona ("Maya Lindqvist"), seeding, scripted two-session tour, sandbox cleanup |
@@ -38,7 +39,9 @@ CLI (typer + rich)        MCP server (mcp SDK, stdio)        future: HTTP, ai-jo
 
 **Triggers keep FTS in sync.** Insert/update/delete triggers on the three content tables mirror rows into `search_fts` in the same transaction, so the index can never drift from the data, and hard deletes (purge) automatically clean it.
 
-**Small tool surface.** Six tools keep the model's tool-selection problem easy and context cost low. `get_profile` is deliberately tiny (core facts only, hard limits of 60 facts × 200 chars) so calling it every session is cheap. Writing facts is explicit; the instructions tell the model exactly when to call which tool.
+**Documents are generic and versioned.** A document is a stable record; each change is an immutable version with its own pages and original file. Citations pin document id + version + page. Career is just conventions over kinds and metadata, not a separate jobs/applications schema. Tracked local files are an owner-CLI concern and are sync-driven, not watched by the MCP server.
+
+**Small tool surface.** Ten tools (six memory, four document) keep the model's tool-selection problem easy and context cost low. `get_profile` is deliberately tiny (core facts only, hard limits of 60 facts × 200 chars) so calling it every session is cheap. Writing facts is explicit; the instructions tell the model exactly when to call which tool.
 
 **No LLM inside.** Provider independence is structural: switching from one model or client to another changes nothing on the Lifemem side.
 
@@ -63,7 +66,7 @@ Session A (OpenCode, model X)              Session B (Claude Desktop, model Y)
 
 ## Testing
 
-- Unit tests for every invariant and limit (`tests/test_memory.py`, `tests/test_store.py`).
+- Unit tests for every memory invariant and limit (`tests/test_memory.py`, `tests/test_store.py`) and for document versions, citations, tracked sync, blobs and privacy (`tests/test_documents.py`).
 - Contract tests over real stdio with the MCP SDK client: tool list, instructions, annotations, input schemas, round-trips across server processes, live CLI writes, error shapes, resource read (`tests/test_mcp.py`).
 - CLI tests via Typer's `CliRunner` with an isolated `HOME` and `LIFEMEM_HOME` (`tests/test_cli.py`).
 - Connect tests against temporary homes and fake `opencode` / `claude` binaries (`tests/test_connect.py`).

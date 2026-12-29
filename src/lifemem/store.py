@@ -8,9 +8,9 @@ from pathlib import Path
 
 from lifemem.config import db_path, ensure_home, harden_file
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
-_SCHEMA = """
+_MEMORY_SCHEMA = """
 CREATE TABLE IF NOT EXISTS facts (
   id            TEXT PRIMARY KEY,
   key           TEXT NOT NULL,
@@ -121,6 +121,106 @@ CREATE TRIGGER IF NOT EXISTS notes_ad AFTER DELETE ON notes BEGIN
 END;
 """
 
+_DOCUMENT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS documents (
+  id              TEXT PRIMARY KEY,
+  kind            TEXT NOT NULL,
+  key             TEXT NOT NULL UNIQUE,
+  title           TEXT NOT NULL,
+  sensitivity     TEXT NOT NULL DEFAULT 'normal'
+                  CHECK (sensitivity IN ('normal','private','health')),
+  metadata        TEXT NOT NULL DEFAULT '{}',
+  current_version INTEGER,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS documents_kind ON documents(kind);
+CREATE INDEX IF NOT EXISTS documents_sensitivity ON documents(sensitivity);
+
+CREATE TABLE IF NOT EXISTS document_versions (
+  id            TEXT PRIMARY KEY,
+  document_id   TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  version       INTEGER NOT NULL,
+  sha256        TEXT NOT NULL,
+  blob_sha256   TEXT NOT NULL,
+  content_hash  TEXT NOT NULL,
+  source        TEXT NOT NULL,
+  doc_date      TEXT,
+  language      TEXT,
+  metadata      TEXT NOT NULL DEFAULT '{}',
+  added_at      TEXT NOT NULL,
+  UNIQUE (document_id, version),
+  UNIQUE (document_id, content_hash)
+);
+CREATE INDEX IF NOT EXISTS document_versions_doc ON document_versions(document_id);
+
+CREATE TABLE IF NOT EXISTS document_pages (
+  version_id  TEXT NOT NULL REFERENCES document_versions(id) ON DELETE CASCADE,
+  page        INTEGER NOT NULL,
+  anchor      TEXT,
+  text        TEXT NOT NULL,
+  method      TEXT NOT NULL DEFAULT 'text' CHECK (method IN ('text','ocr')),
+  confidence  REAL,
+  PRIMARY KEY (version_id, page)
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
+  document_id UNINDEXED, version_id UNINDEXED, page UNINDEXED, anchor UNINDEXED,
+  title, body, tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TABLE IF NOT EXISTS document_sources (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  path          TEXT NOT NULL UNIQUE,
+  document_id   TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  kind          TEXT NOT NULL,
+  metadata      TEXT NOT NULL DEFAULT '{}',
+  last_hash     TEXT,
+  last_synced_at TEXT,
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS document_sources_doc ON document_sources(document_id);
+
+CREATE TRIGGER IF NOT EXISTS document_pages_ai AFTER INSERT ON document_pages BEGIN
+  INSERT INTO documents_fts(document_id, version_id, page, anchor, title, body)
+  SELECT v.document_id, new.version_id, new.page, coalesce(new.anchor, ''), d.title, new.text
+  FROM document_versions v JOIN documents d ON d.id = v.document_id
+  WHERE v.id = new.version_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS document_pages_au AFTER UPDATE ON document_pages BEGIN
+  DELETE FROM documents_fts WHERE version_id = old.version_id AND page = old.page;
+  INSERT INTO documents_fts(document_id, version_id, page, anchor, title, body)
+  SELECT v.document_id, new.version_id, new.page, coalesce(new.anchor, ''), d.title, new.text
+  FROM document_versions v JOIN documents d ON d.id = v.document_id
+  WHERE v.id = new.version_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS document_pages_ad AFTER DELETE ON document_pages BEGIN
+  DELETE FROM documents_fts WHERE version_id = old.version_id AND page = old.page;
+END;
+
+CREATE TRIGGER IF NOT EXISTS document_versions_ad AFTER DELETE ON document_versions BEGIN
+  DELETE FROM documents_fts WHERE version_id = old.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS documents_au AFTER UPDATE OF title ON documents BEGIN
+  DELETE FROM documents_fts WHERE document_id = old.id;
+  INSERT INTO documents_fts(document_id, version_id, page, anchor, title, body)
+  SELECT d.id, p.version_id, p.page, coalesce(p.anchor, ''), new.title, p.text
+  FROM document_pages p
+  JOIN document_versions v ON v.id = p.version_id
+  JOIN documents d ON d.id = v.document_id
+  WHERE d.id = new.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS documents_ad AFTER DELETE ON documents BEGIN
+  DELETE FROM documents_fts WHERE document_id = old.id;
+END;
+"""
+
+_SCHEMA = _MEMORY_SCHEMA + _DOCUMENT_SCHEMA
+
 
 def connect(home: Path) -> sqlite3.Connection:
     """Open (creating if needed) the Lifemem database in ``home``."""
@@ -145,6 +245,10 @@ def migrate(conn: sqlite3.Connection) -> None:
     if version == 0:
         conn.executescript(_SCHEMA)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        return
+    if version == 1:
+        conn.executescript(_DOCUMENT_SCHEMA)
+        conn.execute("PRAGMA user_version = 2")
         return
     if version > SCHEMA_VERSION:
         raise RuntimeError(

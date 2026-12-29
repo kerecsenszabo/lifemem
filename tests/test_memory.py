@@ -389,17 +389,31 @@ def test_export_import_round_trip_is_lossless_and_idempotent(tmp_path, memory, h
     assert first["status"] == "updated"
     exported = memory.export_data()
     assert exported["format"] == "lifemem-export"
-    assert exported["version"] == 1
+    assert exported["version"] == 2
 
     target_home = tmp_path / "restored"
     with Memory(target_home) as restored:
         result = restored.import_data(json.loads(json.dumps(exported)))
-        assert result["imported"] == {"facts": 3, "events": 2, "notes": 1}
+        assert result["imported"] == {
+            "facts": 3,
+            "events": 2,
+            "notes": 1,
+            "documents": 0,
+            "document_versions": 0,
+            "document_pages": 0,
+        }
         assert restored.get_profile()["facts"][0]["value"] == "Garmin Forerunner 975"
         assert restored.recall("Northwind")["hits"][0]["type"] == "event"
         assert restored.counts() == memory.counts()
         again = restored.import_data(exported)
-        assert again["imported"] == {"facts": 0, "events": 0, "notes": 0}
+        assert again["imported"] == {
+            "facts": 0,
+            "events": 0,
+            "notes": 0,
+            "documents": 0,
+            "document_versions": 0,
+            "document_pages": 0,
+        }
         with pytest.raises(LifememError) as excinfo:
             restored.import_data({"format": "something-else"})
         assert excinfo.value.code == "invalid_argument"
@@ -414,7 +428,14 @@ def test_purge_removes_one_key_or_everything(memory):
     assert memory.recall("watch", types=["fact"], as_of="2030-01-01")["hits"] == []
 
     everything = memory.purge()
-    assert everything["deleted"] == {"facts": 1, "events": 2, "notes": 1}
+    assert everything["deleted"] == {
+        "facts": 1,
+        "events": 2,
+        "notes": 1,
+        "documents": 0,
+        "document_versions": 0,
+        "document_pages": 0,
+    }
     assert memory.counts() == {
         "active_facts": 0,
         "core_facts": 0,

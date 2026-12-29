@@ -6,7 +6,7 @@ Lifemem is an AI-assisted project and we want that to be obvious, specific and c
 
 | | |
 |---|---|
-| **Releases** | v0.1.0 ("Memory") and v0.1.1 (privacy hardening), both 2026-12-28 |
+| **Releases** | v0.1.0 ("Memory") and v0.1.1 (privacy hardening) on 2026-12-28; v0.2.0 ("Career") on 2026-12-29 |
 | **Maintainer / human** | Kerecsen Szabó ([@kerecsenszabo](https://github.com/kerecsenszabo)) — product direction, decisions, accountability |
 | **AI coding agent** | OpenCode — Plan agent for the design discussion, Build agent for implementation |
 | **Model** | DeepSeek V4.1 Flash 1214 (`deepseek-v4.1-flash:1214`), provider: Ollama Cloud |
@@ -90,6 +90,23 @@ No LLM SDK, HTTP client or telemetry library is a runtime dependency. v0.1.0 mak
   - real-device example strings scrubbed from code, tests and docs; only the synthetic persona ("Maya Lindqvist", Forerunner 265 → 965 → 975) remains.
   - The published v0.1.0 tag, GitHub history and PyPI 0.1.0 sdist still contain the older example strings; v0.1.1 is the version to use.
 
+## v0.2.0 — Career and generic documents (2026-12-29)
+
+Built by the same maintainer + OpenCode / DeepSeek V4.1 Flash process in a follow-up
+session. The maintainer's direction changed during the design conversation: LinkedIn
+remains the source of truth for application status, so Lifemem does **not** track
+applications; instead it provides a generic document layer and remembers CVs, job
+descriptions and generated reports when the owner supplies them explicitly.
+
+- Added schema v2 with stable documents, immutable versions, page citations and
+  content-addressed original files under `~/.lifemem/documents/`.
+- Added `search_kb`, `list_documents`, `get_document`, `add_document`; added
+  `lifemem documents` and `lifemem career` CLI commands plus policy-respecting
+  `lifemem kb search`.
+- No default repository paths, file watcher, LinkedIn adapter or application tracker.
+- Tests use only synthetic CV/JD/report fixtures. No real CV, job descriptions, reports
+  or personal data entered this repository.
+
 ## Sources consulted during research
 
 These informed the design; **no code was copied from them** and all source in `src/` and `tests/` was written for this project. Dependencies are used under their own licences.
@@ -119,11 +136,11 @@ These informed the design; **no code was copied from them** and all source in `s
 
 ```bash
 git clone https://github.com/kerecsenszabo/lifemem && cd lifemem
-git checkout v0.1.0
+git checkout v0.2.0
 uv sync
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 uv build
-uvx --from dist/lifemem-0.1.0-py3-none-any.whl lifemem --version
-uvx --from dist/lifemem-0.1.0-py3-none-any.whl lifemem demo
+uvx --from dist/lifemem-0.2.0-py3-none-any.whl lifemem --version
+uvx --from dist/lifemem-0.2.0-py3-none-any.whl lifemem demo
 ```

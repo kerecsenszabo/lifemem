@@ -4,12 +4,13 @@ Lifemem holds some of the most personal data you have. The design keeps it on yo
 
 ## What the AI can and cannot see
 
-Every fact, event and note carries a **sensitivity**: `normal` (the default), `private` or `health`.
+Every fact, event, note and document carries a **sensitivity**: `normal` (the default), `private` or `health`. CVs and CV reports default to `private`; job descriptions default to `normal` unless their job is marked private.
 
 | Audience | Sees |
 |---|---|
-| MCP tools (`get_profile`, `recall`) and the `lifemem://profile` resource | Only the sensitivities in `LIFEMEM_EXPOSE_SENSITIVITY` — default: `normal` |
-| Local CLI (`profile`, `recall`, `events`, `export`) and the local `profile.md` mirror | Everything (you are the owner) |
+| MCP tools (`get_profile`, `recall`, `search_kb`, `list_documents`, `get_document`) and the `lifemem://profile` resource | Only the sensitivities in `LIFEMEM_EXPOSE_SENSITIVITY` — default: `normal` |
+| Local CLI (`profile`, `recall`, `events`, `documents list/search/show`, `export`) and the local `profile.md` mirror | Everything (you are the owner) |
+| `lifemem kb search` | The same allowlist as MCP, for thin clients that use the CLI |
 | `lifemem privacy` | What AI sees, what is withheld, counts per sensitivity |
 
 **Marking a record:**
@@ -39,7 +40,7 @@ Restart the client so the server process picks up the new value. An invalid valu
 
 ## Secrets are refused
 
-Lifemem is not a password manager. Before anything is written, values, titles, details, notes, tags and provenance notes are checked for credential shapes:
+Lifemem is not a password manager. Before anything is written, values, titles, details, notes, tags, provenance notes, document content, metadata and document titles are checked for credential shapes:
 
 - private key blocks, GitHub tokens (`ghp_…`, `github_pat_…`), API keys (`sk-…`), AWS access keys, Slack tokens, Google API keys, JWTs
 - `password=…`, `passwd=…`, `pwd=…`, `api_key=…`, `access_token=…`, `secret_key=…`, `client_secret=…` assignments
@@ -62,12 +63,15 @@ If you need to note that an account exists, store the reference, not the secret:
 | `~/.lifemem/lifemem.db` | facts, history, events, notes, search index, local counters | `0600` |
 | `~/.lifemem/lifemem.db-wal`, `-shm` | SQLite write-ahead sidecars (transient) | `0600` |
 | `~/.lifemem/profile.md` | generated Markdown mirror of the core profile (owner view, all sensitivities) | `0600` |
+| `~/.lifemem/documents/` | content-addressed original document files (CVs, JDs, reports, future health documents) | directory `0700`, files `0600` |
 
-Permissions are (re)applied on every connection and write transaction, and checked by a test that every file in the data directory is owner-only. Back up with `lifemem export -o backup.json` (or `--format md`) — exports contain everything, including `private` and `health` records. Treat backups as personal data. Nothing under `~/.lifemem` is written into the repository; `.gitignore` excludes `.lifemem/`, `*.db*`, `*.bak` and `.env*`.
+Permissions are (re)applied on every connection and write transaction, and checked by a test that every file in the data directory is owner-only. MCP document tools accept text/JSON content, never filesystem paths. Only owner-level CLI commands (`lifemem documents add/track/sync`) read files, and tracked paths are stored only in the local database and shown only by the owner CLI. Paths are never returned in MCP results or citations.
+
+Document versions are immutable and cited as `document_id + version + page`; syncing a changed file creates a new version. Old versions remain until `lifemem documents purge ID --yes` or a full `lifemem purge --yes`. Original bytes live under `~/.lifemem/documents/` and are deleted when no version references them. Back up with `lifemem export -o backup.json` (or `--format md`) — exports contain everything, including `private` and `health` records. Treat backups as personal data. Nothing under `~/.lifemem` is written into the repository; `.gitignore` excludes `.lifemem/`, `*.db*`, `*.bak` and `.env*`.
 
 ## Health documents (planned, v0.5)
 
-Doctor PDFs (beutaló, lab results, specialist reports, prescriptions, receipts) will follow the strictest settings: `sensitivity = "health"` on every record, local-only text extraction and OCR, identifiers such as the TAJ number, tax number, address and phone masked in AI tool outputs by default, no cloud OCR or cloud LLM, and `lifemem health purge --doc <id> --yes` to hard-delete a document with everything derived from it. See [health.md](health.md).
+Doctor PDFs (beutaló, lab results, specialist reports, prescriptions, receipts) will follow the strictest settings: `sensitivity = "health"` on every record, local-only text extraction and OCR, identifiers such as the TAJ number, tax number, address and phone masked in AI tool outputs by default, no cloud OCR or cloud LLM, and `lifemem health purge --doc <id> --yes` to hard-delete a document with everything derived from it. The shared documents layer, immutable versions, original-file storage and page citations shipped in v0.2 are the substrate for this. See [health.md](health.md).
 
 ## Guarding against bad memories
 

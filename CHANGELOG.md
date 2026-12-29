@@ -6,12 +6,37 @@ All notable changes to Lifemem are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+The **Career** milestone, built on a generic documents layer that v0.5 health will reuse.
+
 ### Added
-- Roadmap: **v0.5 Health documents** design ([docs/health.md](docs/health.md)) —
-  local doctor-PDF inbox for Hungarian health documents (beutaló, leletek, labor,
-  recept, számla): ingest + OCR, filter, categorise, remind, analyse and visit prep,
-  with health records withheld from AI by default. Documentation only; nothing
-  implemented yet.
+- Generic document memory: stable documents with immutable versions, page-level citations
+  (`document_id + version + page`), and original files stored content-addressed under
+  `~/.lifemem/documents/` with owner-only permissions.
+- Four generic MCP tools: `search_kb`, `list_documents`, `get_document` and `add_document`.
+  MCP accepts supplied text/JSON, never filesystem paths.
+- Tracked local files: `lifemem documents track` binds a file and `documents sync` creates
+  a new version only when content changes. JSON formatting/key order is ignored; malformed
+  or secret-containing files leave the current version untouched.
+- Career convenience import: `lifemem career sync` reads provided CV JSON, job-description
+  directories and generated `*.report.json` files. Job descriptions and reports are linked
+  by exact job fingerprint; no metadata is guessed from prose.
+- `lifemem career register-artifact` records a generated CV report and logs a private
+  `cv_generated` event only when the content is new.
+- Client-facing `lifemem kb search --json` obeys the exposure policy (unlike owner CLI views).
+- Schema v2 migration from v1; export/import includes document versions, pages and blobs,
+  and v1 exports remain importable. Full purge removes documents and unreferenced blobs.
+- Privacy: sensitivity filtering on every document tool and count, secret scanning of full
+  document content/titles/metadata, CVs and reports private by default.
+- Documentation: [docs/career.md](docs/career.md), updated tools/data-model/privacy/
+  architecture/health docs. No application tracker and no LinkedIn integration by design.
+- Roadmap: **v0.5 Health documents** design ([docs/health.md](docs/health.md)).
+
+### Changed
+- Database schema is now version 2; `lifemem export` writes format version 2.
+- `lifemem documents search/list/show` are the owner's full view; `lifemem kb search` and
+  MCP use `LIFEMEM_EXPOSE_SENSITIVITY`.
 
 ## [0.1.1] - 2026-12-28
 
@@ -63,6 +88,7 @@ First public release: the **Memory** milestone.
   coding agent and model used (OpenCode + DeepSeek V4.1 Flash), toolchain versions,
   verification status and sources consulted.
 
-[Unreleased]: https://github.com/kerecsenszabo/lifemem/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/kerecsenszabo/lifemem/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/kerecsenszabo/lifemem/releases/tag/v0.2.0
 [0.1.1]: https://github.com/kerecsenszabo/lifemem/releases/tag/v0.1.1
 [0.1.0]: https://github.com/kerecsenszabo/lifemem/releases/tag/v0.1.0

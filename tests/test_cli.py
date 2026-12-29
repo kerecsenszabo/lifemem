@@ -280,5 +280,198 @@ def test_help_lists_commands():
         "import",
         "purge",
         "stats",
+        "documents",
+        "career",
     ):
         assert command in result.output
+
+
+def test_documents_add_search_show_and_version(home, tmp_path):
+    cv = tmp_path / "synthetic-cv.json"
+    cv.write_text(
+        json.dumps({"name": "Maya Lindqvist", "skills": ["Python", "SQL"]}), encoding="utf-8"
+    )
+    added = _invoke(
+        "documents",
+        "add",
+        str(cv),
+        "--kind",
+        "cv",
+        "--title",
+        "Maya CV",
+        "--key",
+        "cv:master",
+        "--json",
+    )
+    assert added.exit_code == 0, _out(added)
+    created = json.loads(added.output)
+    assert created["status"] == "created"
+    assert created["version"] == 1
+
+    listed = json.loads(_invoke("documents", "list", "--json").output)
+    assert listed["documents"][0]["sensitivity"] == "private"
+    searched = json.loads(_invoke("documents", "search", "Python", "--json").output)
+    hit = searched["hits"][0]
+    assert hit["document_id"] == created["document_id"]
+    assert hit["version"] == 1
+    shown = json.loads(
+        _invoke("documents", "show", created["document_id"], "--version", "1", "--json").output
+    )
+    assert "Maya Lindqvist" in "\n".join(page["text"] for page in shown["pages"])
+
+    cv.write_text(
+        json.dumps({"name": "Maya Lindqvist", "skills": ["Python", "SQL", "Statistics"]}),
+        encoding="utf-8",
+    )
+    updated = json.loads(
+        _invoke(
+            "documents",
+            "add",
+            str(cv),
+            "--kind",
+            "cv",
+            "--title",
+            "Maya CV",
+            "--key",
+            "cv:master",
+            "--json",
+        ).output
+    )
+    assert updated["status"] == "updated"
+    assert updated["version"] == 2
+    assert updated["document_id"] == created["document_id"]
+
+
+def test_documents_track_and_sync_changed_file(home, tmp_path):
+    source = tmp_path / "notes.md"
+    source.write_text("First version of the synthetic note.", encoding="utf-8")
+    tracked = _invoke(
+        "documents",
+        "track",
+        str(source),
+        "--kind",
+        "markdown",
+        "--key",
+        "note:synthetic",
+        "--title",
+        "Synthetic note",
+        "--json",
+    )
+    assert tracked.exit_code == 0, _out(tracked)
+    first = json.loads(tracked.output)
+    assert first["status"] == "created"
+
+    source.write_text("Second version of the synthetic note.", encoding="utf-8")
+    synced = json.loads(_invoke("documents", "sync", "--all", "--json").output)
+    assert synced["ok"] is True
+    assert synced["synced"][0]["status"] == "updated"
+    assert synced["synced"][0]["version"] == 2
+    assert synced["synced"][0]["document_id"] == first["document_id"]
+
+
+def test_kb_search_respects_exposure_policy(home, monkeypatch, tmp_path):
+    monkeypatch.delenv("LIFEMEM_EXPOSE_SENSITIVITY", raising=False)
+    cv = tmp_path / "cv.json"
+    cv.write_text(json.dumps({"name": "Maya Lindqvist", "skills": ["Python"]}), encoding="utf-8")
+    _invoke("documents", "add", str(cv), "--kind", "cv", "--key", "cv:master", "--title", "CV")
+    hidden = json.loads(_invoke("kb", "search", "Python", "--json").output)
+    assert hidden["hits"] == []
+    monkeypatch.setenv("LIFEMEM_EXPOSE_SENSITIVITY", "normal,private")
+    visible = json.loads(_invoke("kb", "search", "Python", "--json").output)
+    assert visible["hits"][0]["kind"] == "cv"
+
+
+def test_career_register_artifact_logs_cv_generated_event(home, tmp_path):
+    report = tmp_path / "example-cv.report.json"
+    report.write_text(
+        json.dumps({"label": "Synthetic CV audit", "match_percent": 70.0}), encoding="utf-8"
+    )
+    first = _invoke(
+        "career",
+        "register-artifact",
+        "--job",
+        "example-labs",
+        "--file",
+        str(report),
+        "--generated-at",
+        "2026-12-29",
+        "--json",
+    )
+    assert first.exit_code == 0, _out(first)
+    payload = json.loads(first.output)
+    assert payload["status"] == "created"
+    assert payload["event_id"]
+    again = _invoke(
+        "career", "register-artifact", "--job", "example-labs", "--file", str(report), "--json"
+    )
+    assert again.exit_code == 0
+    assert json.loads(again.output)["status"] == "unchanged"
+    assert json.loads(again.output)["event_id"] is None
+    events = json.loads(_invoke("events", "--json").output)["events"]
+    assert len(events) == 1
+    assert events[0]["type"] == "cv_generated"
+    assert events[0]["sensitivity"] == "private"
+    assert events[0]["details"]["document_id"] == payload["document_id"]
+
+
+def test_career_sync_imports_cv_jobs_and_matching_report(home, tmp_path):
+    import hashlib
+
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    jd_text = "Title: Synthetic ML Engineer\nCompany: Example Labs\n\nPython and SQL."
+    (jobs / "example-labs.txt").write_text(jd_text, encoding="utf-8")
+    cv = tmp_path / "cv.json"
+    cv.write_text(
+        json.dumps({"name": "Maya Lindqvist", "skills": ["Python", "SQL"]}), encoding="utf-8"
+    )
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    report = {
+        "label": "Synthetic CV audit",
+        "match_percent": 75.0,
+        "must_have_percent": 80.0,
+        "critical_gap_ids": ["gap1"],
+        "warnings": [],
+        "job_fingerprint": hashlib.sha256(jd_text.strip().encode()).hexdigest(),
+        "requirements": [{"id": "r1", "text": "Python"}],
+        "evidence": [{"id": "e1", "text": "Built a Python service"}],
+    }
+    (reports / "example-labs-cv.report.json").write_text(json.dumps(report), encoding="utf-8")
+
+    result = _invoke(
+        "career",
+        "sync",
+        "--cv",
+        str(cv),
+        "--jobs",
+        str(jobs),
+        "--reports",
+        str(reports),
+        "--json",
+    )
+    assert result.exit_code == 0, _out(result)
+    payload = json.loads(result.output)
+    assert payload["ok"] is True
+    assert len(payload["synced"]) == 3
+    by_key = {item["key"]: item for item in payload["synced"]}
+    assert "cv:master" in by_key
+    assert "job:example-labs" in by_key
+    assert "cv_report:example-labs-cv" in by_key
+
+    documents = json.loads(_invoke("documents", "list", "--json").output)["documents"]
+    report_doc = next(doc for doc in documents if doc["kind"] == "cv_report")
+    assert report_doc["metadata"]["job_key"] == "job:example-labs"
+    assert report_doc["metadata"]["report_summary"]["match_percent"] == 75.0
+    job_doc = next(doc for doc in documents if doc["kind"] == "job_description")
+    assert job_doc["title"] == "Synthetic ML Engineer"
+    assert job_doc["metadata"]["company"] == "Example Labs"
+
+    cv.write_text(
+        json.dumps({"name": "Maya Lindqvist", "skills": ["Python", "SQL", "Statistics"]}),
+        encoding="utf-8",
+    )
+    synced = _invoke("documents", "sync", "--all", "--json")
+    assert synced.exit_code == 0, _out(synced)
+    updated = [item for item in json.loads(synced.output)["synced"] if item["key"] == "cv:master"]
+    assert updated[0]["version"] == 2

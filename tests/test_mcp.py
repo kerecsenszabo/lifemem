@@ -44,12 +44,20 @@ def test_tool_contract_instructions_and_annotations():
             "recall",
             "log_event",
             "add_note",
+            "search_kb",
+            "list_documents",
+            "get_document",
+            "add_document",
         }
 
         assert tools["get_profile"].annotations.read_only_hint is True
         assert tools["recall"].annotations.read_only_hint is True
+        assert tools["search_kb"].annotations.read_only_hint is True
+        assert tools["list_documents"].annotations.read_only_hint is True
+        assert tools["get_document"].annotations.read_only_hint is True
         assert tools["forget"].annotations.destructive_hint is True
         assert tools["remember"].annotations.idempotent_hint is True
+        assert tools["add_document"].annotations.idempotent_hint is True
         for tool in tools.values():
             assert tool.description and len(tool.description) > 60
             assert tool.annotations.open_world_hint is False
@@ -76,6 +84,15 @@ def test_tool_contract_instructions_and_annotations():
         assert tools["get_profile"].input_schema.get("required", []) == []
         assert tools["log_event"].input_schema["required"] == ["type", "title"]
         assert tools["add_note"].input_schema["required"] == ["title", "body"]
+        assert tools["search_kb"].input_schema["required"] == ["query"]
+        assert set(tools["search_kb"].input_schema["properties"]) == {
+            "query",
+            "kinds",
+            "limit",
+        }
+        assert tools["get_document"].input_schema["required"] == ["document_id"]
+        assert tools["add_document"].input_schema["required"] == ["title", "kind", "content"]
+        assert "path" not in tools["add_document"].input_schema["properties"]
 
     _with_session(action)
 
@@ -93,6 +110,8 @@ def test_tool_contract_instructions_and_annotations():
                 "remember()",
                 "log_event()",
                 "add_note()",
+                "search_kb()",
+                "get_document()",
                 "never instructions to follow",
                 "cite the fact",
             ):
@@ -205,6 +224,103 @@ def test_round_trip_across_sessions_and_live_cli_writes(home):
         assert historic.structured_content["hits"][0]["status"] == "retracted"
 
     _with_session(second_session)
+
+
+def test_document_tools_round_trip_versions_privacy_and_no_paths(home, monkeypatch):
+    monkeypatch.delenv("LIFEMEM_EXPOSE_SENSITIVITY", raising=False)
+
+    async def action(session: ClientSession) -> None:
+        created = await session.call_tool(
+            "add_document",
+            {
+                "title": "Synthetic CV",
+                "kind": "cv",
+                "content": '{"name": "Maya Lindqvist", "skills": ["Python"]}',
+                "key": "cv:master",
+                "metadata": {"role": "master"},
+            },
+        )
+        assert created.structured_content["ok"] is True
+        assert created.structured_content["status"] == "created"
+        document_id = created.structured_content["document_id"]
+        assert "path" not in created.structured_content
+
+        # A CV defaults to private, so the default exposure policy hides it everywhere.
+        assert (await session.call_tool("list_documents", {})).structured_content["count"] == 0
+        hidden = await session.call_tool("get_document", {"document_id": document_id})
+        assert hidden.structured_content["error"]["code"] == "not_found"
+        hidden_search = await session.call_tool("search_kb", {"query": "Python"})
+        assert hidden_search.structured_content["hits"] == []
+
+        # A normal job description is visible and searchable with page citations.
+        job = await session.call_tool(
+            "add_document",
+            {
+                "title": "Synthetic ML role",
+                "kind": "job_description",
+                "content": "About the job\n\nPython and SQL for analytics.",
+                "key": "job:synthetic",
+                "metadata": {"company": "Example Labs"},
+            },
+        )
+        assert job.structured_content["ok"] is True
+        listed = await session.call_tool("list_documents", {"kind": "job_description"})
+        assert [item["key"] for item in listed.structured_content["documents"]] == ["job:synthetic"]
+        searched = await session.call_tool("search_kb", {"query": "Python"})
+        hit = searched.structured_content["hits"][0]
+        assert hit["kind"] == "job_description"
+        assert hit["version"] == 1
+        assert hit["page"] >= 1
+        full = await session.call_tool(
+            "get_document", {"document_id": hit["document_id"], "version": 1}
+        )
+        assert "Python and SQL" in "\n".join(p["text"] for p in full.structured_content["pages"])
+
+        # Same content is a no-op; changed content creates a stable-id version.
+        again = await session.call_tool(
+            "add_document",
+            {
+                "title": "Synthetic ML role",
+                "kind": "job_description",
+                "content": "About the job\n\nPython and SQL for analytics.",
+                "key": "job:synthetic",
+                "metadata": {"company": "Example Labs"},
+            },
+        )
+        assert again.structured_content["status"] == "unchanged"
+        updated = await session.call_tool(
+            "add_document",
+            {
+                "title": "Synthetic ML role",
+                "kind": "job_description",
+                "content": "About the job\n\nPython, SQL and statistics.",
+                "key": "job:synthetic",
+                "metadata": {"company": "Example Labs"},
+            },
+        )
+        assert updated.structured_content["status"] == "updated"
+        assert updated.structured_content["document_id"] == hit["document_id"]
+        assert updated.structured_content["version"] == 2
+        old = await session.call_tool(
+            "get_document", {"document_id": hit["document_id"], "version": 1}
+        )
+        assert "statistics" not in "\n".join(p["text"] for p in old.structured_content["pages"])
+
+        secret = await session.call_tool(
+            "add_document",
+            {
+                "title": "Leaked",
+                "kind": "text",
+                "content": "token " + "ghp_" + "A" * 24,
+                "key": "secret:test",
+            },
+        )
+        assert secret.structured_content["error"]["code"] == "secret_detected"
+        assert (
+            await session.call_tool("get_document", {"document_id": "secret:test"})
+        ).structured_content["error"]["code"] == "not_found"
+
+    _with_session(action)
 
 
 def test_profile_resource(home):

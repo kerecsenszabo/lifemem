@@ -30,7 +30,7 @@ They are a mix of digital PDFs and phone photos of paper; written in Hungarian w
 
 ## Shared document layer (v0.2, reused here)
 
-v0.2 Career introduces the generic **documents** substrate: `documents`, `document_pages`, a dedicated FTS5 index and page-level citations, used first for CV JSON, job descriptions and generated CV reports. v0.5 reuses the same layer with document kinds and page anchors instead of building a second index.
+v0.2 Career ships the generic **documents** substrate: stable `documents`, immutable `document_versions` with content-addressed original files under `~/.lifemem/documents/`, `document_pages`, a dedicated FTS5 index and page-level citations. It is used first for CV JSON, job descriptions and generated CV reports. v0.5 reuses this layer with health kinds, PDF page numbers, OCR method/confidence and its own derived tables instead of building a second index or file store. The sketched tables below remain the v0.5 target; the already-shipped foundation is documented in [data-model.md](data-model.md) and [career.md](career.md).
 
 ### Data model sketch
 
@@ -56,7 +56,7 @@ Originals are stored content-addressed under `~/.lifemem/documents/` (directorie
   - `lifemem health list --type lab --since 2026-01-01`
   - `lifemem health search "TSH"`
   - `lifemem health show <doc_id> --pages 2-3`
-- MCP: `search_documents(query, kinds?, date_from?, date_to?, patient?)` returns page-cited hits; `get_document(id, page?)` returns one document with its text (identifiers masked). Both are filtered by the exposure policy first.
+- MCP: `search_kb(query, kinds?, ...)` returns page-cited hits; `get_document(id, version?, page?)` returns one document version with its text (identifiers masked). Both reuse the v0.2 document tools and add health filters without building a second index; they are filtered by the exposure policy first.
 
 ### 2. Categorise and review
 
@@ -99,7 +99,7 @@ Each reminder links to `document id + page`, is confirmed by the user, and can b
 
 ## Privacy commitments for v0.5
 
-- All health documents default to `sensitivity = "health"` and are withheld from `search_documents`, `get_document`, `list_reminders` and any profile view unless `LIFEMEM_EXPOSE_SENSITIVITY` includes `health`.
+- All health documents default to `sensitivity = "health"` and are withheld from `search_kb`, `get_document`, `list_reminders` and any profile view unless `LIFEMEM_EXPOSE_SENSITIVITY` includes `health`.
 - Tool output masks identifiers (TAJ, tax number, address, phone, e-mail) by default; the local CLI/export keeps the full text for the owner.
 - Originals and extracted text live only under `~/.lifemem/documents/` with owner-only permissions; the repository privacy scanner keeps real health data out of the repo and tests use synthetic documents only.
 - `lifemem health purge --doc <id> --yes` hard-deletes the original, pages, lab rows, reminders, document record and FTS entries.

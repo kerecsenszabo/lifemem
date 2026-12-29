@@ -56,6 +56,18 @@ def test_memory_and_export_make_no_network_calls(monkeypatch, home):
         memory.forget("device.watch")
         memory.purge()
 
+    from lifemem.documents import Documents
+
+    with Documents(home) as documents:
+        documents.add_document(
+            "Synthetic CV",
+            "cv",
+            '{"name": "Maya Lindqvist", "skills": ["Python"]}',
+            key="cv:master",
+        )
+        assert documents.search_kb("Python")["hits"] == []
+        assert documents.purge_document("cv:master")["ok"]
+
 
 def test_licence_packaging_and_core_docs_exist():
     pyproject_text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
@@ -90,8 +102,18 @@ def test_licence_packaging_and_core_docs_exist():
         "comparison",
         "deploy",
         "health",
+        "career",
     ):
         assert (ROOT / "docs" / f"{doc}.md").exists(), doc
+    career_doc = (ROOT / "docs" / "career.md").read_text(encoding="utf-8")
+    for needle in (
+        "documents track",
+        "documents sync",
+        "search_kb",
+        "LIFEMEM_EXPOSE_SENSITIVITY",
+        "does **not** track applications",
+    ):
+        assert needle in career_doc, needle
     health_doc = (ROOT / "docs" / "health.md").read_text(encoding="utf-8")
     for needle in ("v0.5", "Beutaló", "TAJ", "LIFEMEM_EXPOSE_SENSITIVITY", "not a medical device"):
         assert needle in health_doc, needle

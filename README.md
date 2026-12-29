@@ -24,7 +24,7 @@ Lifemem is **local-first**, **LLM-free** (your AI client does the reasoning) and
 
 ## Why Lifemem
 
-- **Memory, not chat logs.** A typed *core profile* (small facts every session should know), a dated *timeline* of events, and searchable *notes* — each with an id, source and timestamp, so answers can cite them.
+- **Memory, not chat logs.** A typed *core profile* (small facts every session should know), a dated *timeline* of events, searchable *notes*, and versioned *documents* (CVs, job descriptions, reports) — each with an id, source and timestamp, so answers can cite them.
 - **History is never overwritten.** Telling it a new watch value supersedes the old one but keeps the past: "what was true in November?" still works.
 - **One store, every AI.** Facts live in one local SQLite file; OpenCode, Claude Desktop, Claude Code, Codex, Cursor and the CLI all read and write the same memory.
 - **Five-minute magic.** One command runs a scripted tour with a synthetic persona; another connects your own AI.
@@ -87,23 +87,27 @@ The server reads the database on every call, so a fact added from the CLI or ano
 | **Core profile** | Small, stable facts every session should know: name, location, devices, goals, preferences (max 60 facts, ≤ 200 chars each) | `get_profile`, `remember(core=true)` |
 | **Timeline** | Dated things that happened: applied, interview, rejection, offer, race, injury, milestone, decision | `log_event`, `recall` |
 | **Notes** | Longer free-form text: plans, reflections, rationales | `add_note`, `recall` |
+| **Documents** | Versioned files and supplied text with page-level citations: CVs, job descriptions, generated CV reports, and any future document kind | `search_kb`, `list_documents`, `get_document`, `add_document` |
 
-### The six tools
+### The tools
+
+Six memory tools: `get_profile`, `remember`, `forget`, `recall`, `log_event`, `add_note`.
+
+Four generic document tools:
 
 | Tool | What it does |
 |---|---|
-| `get_profile(domains?, include_all=false)` | Return the core profile — short enough to call at the start of every personal conversation |
-| `remember(key, value, domain?, core?, sensitivity?, source_note?)` | Save or supersede a fact; returns `created` / `updated` (with the old value) / `unchanged` |
-| `forget(key, reason?)` | Retract a fact; history stays |
-| `recall(query, domains?, types?, as_of?, limit?)` | Search facts, events and notes; `as_of` asks what was true at a past date |
-| `log_event(type, title, occurred_at?, details?, domain?, sensitivity?)` | Append a dated event |
-| `add_note(title, body, domain?, tags?, sensitivity?, note_id?)` | Add or replace a note |
+| `search_kb(query, kinds?, limit?)` | Search current document versions and return page-cited snippets (`document_id`, `version`, `page`) |
+| `list_documents(kind?, query?, limit?)` | List visible documents with current version and page count |
+| `get_document(document_id, version?, page?)` | Read the current or an immutable older version |
+| `add_document(title, kind, content, key?, sensitivity?, metadata?)` | Remember explicitly supplied text/JSON; an existing `key` gets a new version |
 
-Plus the `lifemem://profile` resource and server instructions that teach the model when to read and write. Full reference: [`docs/tools.md`](docs/tools.md).
+Plus the `lifemem://profile` resource and server instructions that teach the model when to read and write. Full reference: [`docs/tools.md`](docs/tools.md) and [`docs/career.md`](docs/career.md).
 
 ## Privacy
 
-- **Private and health records are withheld from AI by default.** Every fact, event and note has a sensitivity: `normal`, `private` or `health`. MCP tools (`get_profile`, `recall`, the `lifemem://profile` resource) return only `normal` records unless you opt in with `LIFEMEM_EXPOSE_SENSITIVITY=normal,private` (or `all`). Your local CLI and the `~/.lifemem/profile.md` mirror always show everything to you; `lifemem privacy` shows exactly what your AI can and cannot see.
+- **Private and health records are withheld from AI by default.** Every fact, event, note and document has a sensitivity: `normal`, `private` or `health`. MCP tools (`get_profile`, `recall`, `search_kb`, `list_documents`, `get_document`, the `lifemem://profile` resource) return only allowed records unless you opt in with `LIFEMEM_EXPOSE_SENSITIVITY=normal,private` (or `all`). CVs and CV reports default to `private`; job descriptions default to `normal`. Your local CLI and the `~/.lifemem/profile.md` mirror always show everything to you; `lifemem privacy` shows exactly what your AI can and cannot see.
+- **Documents are owner-only files.** Original bytes are content-addressed under `~/.lifemem/documents/` (`0700` directory, `0600` files). MCP never accepts filesystem paths; local CLI commands and explicit tracked sources are the only way files enter the store.
 - **Secrets are refused.** Anything that looks like a credential — API keys, GitHub tokens, private keys, JWTs, `password=…` — is rejected with `secret_detected` before it is written. Credentials never enter the store, tool output or exports.
 - **No telemetry. No network calls.** Lifemem never contacts the internet. Your data stays in `~/.lifemem/`; the directory is `0700` and every file in it (database, WAL sidecars, `profile.md`) is `0600`. Set `LIFEMEM_HOME` to move it.
 - **No LLM inside.** Lifemem never sends anything to a model provider; your AI client decides what enters its own context, and the default exposure policy keeps sensitive records out of it.
@@ -128,6 +132,12 @@ lifemem log TYPE TITLE [--date]      append a timeline event
 lifemem events [--domain] [--since]  list the timeline
 lifemem recall QUERY [--as-of DATE]  search memory
 lifemem note TITLE --body TEXT       add or replace a note
+lifemem documents add FILE --kind …  remember a document (or `-` for stdin)
+lifemem documents track FILE --kind … bind a file; `documents sync` versions it
+lifemem documents search QUERY       page-cited document search (owner view)
+lifemem career sync --cv … --jobs … --reports …
+                                     import the CV, job descriptions and reports
+lifemem kb search QUERY --json       client search obeying the exposure policy
 lifemem export [--format json|md]    back up everything, with history
 lifemem import FILE                  restore a JSON export
 lifemem purge [--key KEY] --yes      hard-delete (irreversible)
@@ -144,22 +154,22 @@ MCP is the only interface, so the client and model are interchangeable. **v0.1 s
 | Version | Theme | Highlights |
 |---|---|---|
 | **v0.1** ✅ | **Memory** | Facts with history, timeline, notes, recall, MCP server, CLI, demo, connect, docs |
-| v0.2 | **Career** | Read your CV JSON (read-only), job descriptions, tailored CV reports, applications timeline, cited `search_kb`; adds the shared documents layer (pages + citations) reused by v0.5 |
+| **v0.2** ✅ | **Career** | Generic versioned documents with page citations and original files; optional career adapters for CV JSON, job descriptions and generated CV reports; tracked-source sync |
 | v0.3 | **Training** | Garmin Personal API adapter (e.g. Forerunner 965), FIT/JSON import, activities + wellness, deterministic running analytics |
 | v0.4 | **Anywhere** | Remote Streamable HTTP + auth for ChatGPT (incl. iOS) and claude.ai, Docker + deploy recipes, encrypted backup |
 | v0.5 | **Health documents** | Local doctor-PDF inbox: ingest + OCR, filter, categorise (beutaló, lelet, labor, recept…), reminders, lab trends and visit prep — health records withheld from AI by default ([design](docs/health.md)) |
 
 ## Documentation
 
-- [Quickstart](docs/quickstart.md) · [Tools reference](docs/tools.md) · [Data model](docs/data-model.md)
-- [Privacy & security](docs/privacy.md) · [Architecture](docs/architecture.md) · [FAQ](docs/faq.md)
+- [Quickstart](docs/quickstart.md) · [Tools reference](docs/tools.md) · [Career & documents](docs/career.md)
+- [Data model](docs/data-model.md) · [Privacy & security](docs/privacy.md) · [Architecture](docs/architecture.md) · [FAQ](docs/faq.md)
 - [Comparison with other memory MCPs](docs/comparison.md) · [Deploying & mobile clients](docs/deploy.md)
 - [Health documents roadmap (v0.5)](docs/health.md)
 - [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security policy](SECURITY.md) · [Transparency](TRANSPARENCY.md)
 
 ## Transparency
 
-Lifemem v0.1.0 was designed and built by Kerecsen Szabó with an AI coding agent — **OpenCode running DeepSeek V4.1 Flash** (`deepseek-v4.1-flash:1214` via Ollama Cloud) — in a single session on 2026-12-28. The agent wrote the code, tests and docs under the maintainer's direction; product decisions (name, licence, scope, privacy stance) are the human's.
+Lifemem was designed and built by Kerecsen Szabó with an AI coding agent — **OpenCode running DeepSeek V4.1 Flash** (`deepseek-v4.1-flash:1214` via Ollama Cloud). v0.1 shipped on 2026-12-28; v0.2 added the generic documents layer and career adapters on 2026-12-29. The agent wrote the code, tests and docs under the maintainer's direction; product decisions (name, licence, scope, privacy stance) are the human's.
 
 [TRANSPARENCY.md](TRANSPARENCY.md) records who did what, the pinned toolchain, what was verified and what was not, and every external source consulted during research.
 
