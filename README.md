@@ -5,8 +5,8 @@ An open-source MCP server that gives any AI assistant a persistent, evidence-cit
 
 <p align="center">
   <a href="https://github.com/kerecsenszabo/lifemem/actions/workflows/ci.yml"><img src="https://github.com/kerecsenszabo/lifemem/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
-  <a href="https://pypi.org/project/lifemem/"><img src="https://img.shields.io/pypi/v/lifemem.svg?v=2" alt="PyPI"></a>
-  <a href="https://pypi.org/project/lifemem/"><img src="https://img.shields.io/pypi/pyversions/lifemem.svg?v=2" alt="Python"></a>
+  <a href="https://pypi.org/project/lifemem/"><img src="https://img.shields.io/pypi/v/lifemem.svg?v=3" alt="PyPI"></a>
+  <a href="https://pypi.org/project/lifemem/"><img src="https://img.shields.io/pypi/pyversions/lifemem.svg?v=3" alt="Python"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache-2.0"></a>
 </p>
 
