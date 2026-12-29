@@ -221,7 +221,16 @@ def test_v1_database_migrates_to_v2_without_losing_memory(home):
 
     with Memory(home) as memory:
         assert memory.recall("Garmin")["hits"][0]["id"] == "f_old"
-        assert memory._conn.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert memory._conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        tables = {
+            row["name"]
+            for row in memory._conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        assert {
+            "health_activities",
+            "health_measurements",
+            "health_events",
+        } <= tables
     with Documents(home) as docs:
         assert docs.add_document("Synthetic", "text", "migrated and indexed")["ok"] is True
         assert docs.search_kb("migrated")["hits"]

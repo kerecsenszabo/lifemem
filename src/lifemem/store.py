@@ -8,7 +8,7 @@ from pathlib import Path
 
 from lifemem.config import db_path, ensure_home, harden_file
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _MEMORY_SCHEMA = """
 CREATE TABLE IF NOT EXISTS facts (
@@ -219,7 +219,71 @@ CREATE TRIGGER IF NOT EXISTS documents_ad AFTER DELETE ON documents BEGIN
 END;
 """
 
-_SCHEMA = _MEMORY_SCHEMA + _DOCUMENT_SCHEMA
+_HEALTH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS health_activities (
+  id                TEXT PRIMARY KEY,
+  type              TEXT NOT NULL,
+  title             TEXT,
+  started_at        TEXT NOT NULL,
+  ended_at          TEXT,
+  duration_s        REAL,
+  distance_m        REAL,
+  elevation_gain_m  REAL,
+  avg_hr            REAL,
+  max_hr            REAL,
+  calories          REAL,
+  avg_cadence       REAL,
+  avg_power_w       REAL,
+  metrics           TEXT NOT NULL DEFAULT '{}',
+  notes             TEXT,
+  source            TEXT NOT NULL DEFAULT 'manual',
+  external_id       TEXT,
+  fingerprint       TEXT NOT NULL UNIQUE,
+  sensitivity       TEXT NOT NULL DEFAULT 'health'
+                    CHECK (sensitivity IN ('normal','private','health')),
+  recorded_at       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS health_activities_time ON health_activities(started_at);
+CREATE INDEX IF NOT EXISTS health_activities_type ON health_activities(type);
+CREATE INDEX IF NOT EXISTS health_activities_sensitivity ON health_activities(sensitivity);
+
+CREATE TABLE IF NOT EXISTS health_measurements (
+  id            TEXT PRIMARY KEY,
+  kind          TEXT NOT NULL,
+  measured_at   TEXT NOT NULL,
+  value         REAL NOT NULL,
+  unit          TEXT,
+  metadata      TEXT NOT NULL DEFAULT '{}',
+  source        TEXT NOT NULL DEFAULT 'manual',
+  external_id   TEXT,
+  fingerprint   TEXT NOT NULL UNIQUE,
+  sensitivity   TEXT NOT NULL DEFAULT 'health'
+                CHECK (sensitivity IN ('normal','private','health')),
+  recorded_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS health_measurements_kind_time
+  ON health_measurements(kind, measured_at);
+CREATE INDEX IF NOT EXISTS health_measurements_sensitivity
+  ON health_measurements(sensitivity);
+
+CREATE TABLE IF NOT EXISTS health_events (
+  id            TEXT PRIMARY KEY,
+  kind          TEXT NOT NULL,
+  title         TEXT NOT NULL,
+  occurred_at   TEXT NOT NULL,
+  details       TEXT,
+  source        TEXT NOT NULL DEFAULT 'manual',
+  external_id   TEXT,
+  fingerprint   TEXT NOT NULL UNIQUE,
+  sensitivity   TEXT NOT NULL DEFAULT 'health'
+                CHECK (sensitivity IN ('normal','private','health')),
+  recorded_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS health_events_time ON health_events(occurred_at);
+CREATE INDEX IF NOT EXISTS health_events_sensitivity ON health_events(sensitivity);
+"""
+
+_SCHEMA = _MEMORY_SCHEMA + _DOCUMENT_SCHEMA + _HEALTH_SCHEMA
 
 
 def connect(home: Path) -> sqlite3.Connection:
@@ -249,6 +313,10 @@ def migrate(conn: sqlite3.Connection) -> None:
     if version == 1:
         conn.executescript(_DOCUMENT_SCHEMA)
         conn.execute("PRAGMA user_version = 2")
+        version = 2
+    if version == 2:
+        conn.executescript(_HEALTH_SCHEMA)
+        conn.execute("PRAGMA user_version = 3")
         return
     if version > SCHEMA_VERSION:
         raise RuntimeError(

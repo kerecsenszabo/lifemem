@@ -118,6 +118,10 @@ lifemem recall "watch" --as-of 2026-12-01
 lifemem log applied "Applied to Acme — Senior AI Engineer" --date 2026-12-28 --domain career --details '{"company": "Acme"}'
 lifemem events --since 2026-12-01
 lifemem note "Taper plan" --body "Three easy runs in race week." --domain fitness --tags running,plan
+lifemem health import activity.fit sleep.csv      # offline FIT/GPX/TCX/JSON/CSV import
+lifemem health activities --since 2026-12-01
+lifemem health measurements --kind sleep_duration_min
+lifemem health summary --json
 lifemem forget device.watch
 lifemem export -o backup.json
 lifemem import backup.json
@@ -125,6 +129,8 @@ lifemem purge --key device.watch --yes
 lifemem privacy
 lifemem stats
 ```
+
+Health/activity/sleep records default to `health` sensitivity and are withheld from AI tools until you add `health` (or `all`) to `LIFEMEM_EXPOSE_SENSITIVITY`. See [health-data.md](health-data.md).
 
 ## Troubleshooting
 

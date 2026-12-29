@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.kerecsenszabo/lifemem",
-  "description": "Your life, remembered by any AI. Local-first personal memory, notes and versioned documents.",
-  "version": "0.2.0",
+  "description": "Your life, remembered by any AI. Local-first personal memory, notes, documents and health data.",
+  "version": "0.3.0",
   "repository": {
     "url": "https://github.com/kerecsenszabo/lifemem",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "lifemem",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

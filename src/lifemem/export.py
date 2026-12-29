@@ -80,4 +80,48 @@ def export_markdown(memory: Memory) -> str:
     else:
         lines.append("_None._")
         lines.append("")
+
+    lines.extend(["## Health activities", ""])
+    health_activities = data.get("health_activities", [])
+    if health_activities:
+        for row in health_activities:
+            details = []
+            if row.get("duration_s") is not None:
+                details.append(f"{row['duration_s'] / 60:.1f} min")
+            if row.get("distance_m") is not None:
+                details.append(f"{row['distance_m'] / 1000:.2f} km")
+            suffix = f" ({', '.join(details)})" if details else ""
+            title = f" · {row['title']}" if row.get("title") else ""
+            lines.append(
+                f"- {row['started_at'][:10]} · **{row['type']}**{title}{suffix} "
+                f"— source {row['source']}, `{row['id']}`"
+            )
+    else:
+        lines.append("_None._")
+    lines.append("")
+
+    lines.extend(["## Health measurements", ""])
+    health_measurements = data.get("health_measurements", [])
+    if health_measurements:
+        for row in health_measurements:
+            unit = f" {row['unit']}" if row.get("unit") else ""
+            lines.append(
+                f"- {row['measured_at'][:10]} · **{row['kind']}**: {row['value']:g}{unit} "
+                f"— source {row['source']}, `{row['id']}`"
+            )
+    else:
+        lines.append("_None._")
+    lines.append("")
+
+    lines.extend(["## Health events", ""])
+    health_events = data.get("health_events", [])
+    if health_events:
+        for row in health_events:
+            lines.append(
+                f"- {row['occurred_at'][:10]} · **{row['kind']}** · {row['title']} "
+                f"— source {row['source']}, `{row['id']}`"
+            )
+    else:
+        lines.append("_None._")
+    lines.append("")
     return "\n".join(lines)

@@ -39,14 +39,17 @@ Point `LIFEMEM_HOME` at another directory (for example in a shell alias or a per
 **Why is there no update/delete tool for events and notes?**
 Events are an append-only timeline by design. Notes can be replaced with `add_note(..., note_id=…)`. Facts are superseded or retracted, never overwritten. Hard deletion is deliberately a human CLI action (`purge`).
 
+**Does Lifemem sync with Garmin or Strava?**
+Not directly, and it does not need to. Garmin and Strava have their own MCP servers for live queries and credentials. Lifemem is the durable memory beside them: `lifemem health import` ingests local FIT/GPX/TCX/JSON/CSV exports, and an agent can copy normalized values from a source MCP into Lifemem with `remember_health()` so history and aggregates survive across providers. Everything defaults to `health` sensitivity and is withheld from AI clients unless you opt in. See [health-data.md](health-data.md).
+
 **Can Lifemem read my doctor's PDFs — referrals (beutaló), lab results, prescriptions, receipts?**
-Not yet. Health document support is planned for **v0.5**: local PDF text extraction with Hungarian OCR fallback, filtering, categorisation, reminders, lab trends and visit-prep summaries. Everything will be stored as `health` records — withheld from AI clients by default, processed locally only, with identifiers masked in AI outputs. Design, privacy rules, phases and open questions: [health.md](health.md).
+Not yet. Structured health data (activities, sleep, vitals, body measurements, health events) works in **v0.3**; PDF document support is planned for **v0.5**: local PDF text extraction with Hungarian OCR fallback, filtering, categorisation, reminders, lab trends and visit-prep summaries. Everything will be stored as `health` records — withheld from AI clients by default, processed locally only, with identifiers masked in AI outputs. Design, privacy rules, phases and open questions: [health.md](health.md).
 
 **Does it work on Windows or Linux?**
 Yes; the code is pure Python + stdlib SQLite. The project supports Python 3.12+, and CI runs the test suite on the latest Ubuntu with Python 3.12, 3.13 and 3.14 (plus a wheel smoke test on 3.12 and 3.14). macOS is covered by local runs. Claude Desktop's config path is resolved per platform; on Windows `~/.lifemem` lives in your user profile.
 
 **How does Lifemem differ from `basic-memory`, `engram` or `mem0`?**
-See [comparison.md](comparison.md). Short version: those are generic memory/note stores for AI; Lifemem is a typed core profile with temporal facts, a dated life timeline, cited recall and (roadmap) career and training sources.
+See [comparison.md](comparison.md). Short version: those are generic memory/note stores for AI; Lifemem is a typed core profile with temporal facts, a dated life timeline, cited recall, versioned documents, generic health/activity data and deterministic analytics.
 
 **Why can't my AI see my private or health records?**
 By design. MCP tools only return records whose `sensitivity` is in `LIFEMEM_EXPOSE_SENSITIVITY`, which defaults to `normal` only; `private` and `health` records are withheld from `get_profile`, `recall` and the `lifemem://profile` resource. Your local CLI (`profile`, `recall`, `export`) and the `profile.md` mirror always show everything to you. Run `lifemem privacy` to see the current policy and counts. To let your AI read more, set `LIFEMEM_EXPOSE_SENSITIVITY` in the MCP server's environment (for example `normal,private`, or `all` for a local model), then restart the client. See [privacy.md](privacy.md).
@@ -58,7 +61,7 @@ No. Values, titles, details, notes, tags and provenance notes that look like cre
 Only the synthetic persona ("Maya Lindqvist") is used in examples, tests and docs. CI runs `scripts/privacy_scan.py` on every tracked file and fails on email addresses, phone numbers, absolute home paths or credential shapes. The scanner is a safety net, not a guarantee — never paste real memories into issues or pull requests.
 
 **Is this medical or financial advice?**
-No. Lifemem stores and retrieves what you tell it; it does not give advice. When Garmin health data arrives (v0.3) it will be read-only, labelled `health` sensitivity, and clearly presented as data, not diagnosis.
+No. Lifemem stores and retrieves what you tell it and does arithmetic; it does not give advice, diagnosis or coaching. Health/activity/sleep data (v0.3) is labelled `health` sensitivity by default and presented as data, not medical interpretation.
 
 **What licence is it under?**
 Apache-2.0. You can use, modify and redistribute it, including commercially, provided you keep the licence and NOTICE notices.

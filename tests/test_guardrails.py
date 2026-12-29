@@ -103,8 +103,19 @@ def test_licence_packaging_and_core_docs_exist():
         "deploy",
         "health",
         "career",
+        "health-data",
     ):
         assert (ROOT / "docs" / f"{doc}.md").exists(), doc
+    health_data_doc = (ROOT / "docs" / "health-data.md").read_text(encoding="utf-8")
+    for needle in (
+        "remember_health",
+        "recall_health",
+        "health_summary",
+        "health import",
+        "LIFEMEM_EXPOSE_SENSITIVITY",
+        "not tied to any device",
+    ):
+        assert needle in health_data_doc, needle
     career_doc = (ROOT / "docs" / "career.md").read_text(encoding="utf-8")
     for needle in (
         "documents track",

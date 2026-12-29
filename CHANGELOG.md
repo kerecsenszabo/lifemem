@@ -6,12 +6,40 @@ All notable changes to Lifemem are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+The **Health data** milestone: provider-neutral activities, measurements (sleep, vitals,
+body metrics) and health events, local standard-format import, deterministic analytics,
+and MCP tools meant to sit beside source MCPs such as Garmin or Strava. No vendor
+connector, credentials or network calls in core.
+
 ### Added
+- Generic health memory: `health_activities`, `health_measurements` and `health_events`
+  tables with open `type`/`kind` vocabularies, provenance (`source`, `external_id`),
+  content fingerprints for idempotent re-import, and `health` sensitivity by default.
+- `lifemem health import` for FIT (binary activity files, CRC-checked), GPX, TCX,
+  generic JSON and CSV/TSV, with per-file source/sensitivity tags and per-record error
+  reporting. `lifemem health activities|measurements|events|summary|purge` owner views.
+- Three MCP tools: `remember_health` (normalized writes, up to 200 records per call,
+  secret-scanned, idempotent), `recall_health` (exposure-filtered history) and
+  `health_summary` (activity totals/weekly buckets, per-kind measurement stats, health
+  event counts, and deterministic sleep-vs-activity-day averages).
+- Schema v3 migration from v2 (and v1 → v3); export format version 3 includes health
+  tables; v1/v2 exports remain importable; full purge removes health records.
+- Privacy: health records obey `LIFEMEM_EXPOSE_SENSITIVITY`, appear in `lifemem privacy`,
+  `lifemem stats`, `lifemem doctor` and Markdown exports, and can be hard-deleted with
+  `lifemem health purge ID --yes` / `--all --yes`.
+- Documentation: [docs/health-data.md](docs/health-data.md), updated tools/data-model/
+  privacy/architecture/FAQ/comparison/health docs and README roadmap.
 - `lifemem career sync --cv-sensitivity` lets a public master CV be stored as `normal`
   while generated reports remain private; re-syncing a tracked CV can update its sensitivity.
 - Generated reports carrying `source_cv_sha256` are linked to the matching CV version
   (`cv_key`, `cv_document_id`, `cv_version`) in both `career sync` and
   `career register-artifact`; `source_cv_ref` and `source_cv_schema_version` are kept.
+
+### Changed
+- Database schema is version 3; `lifemem export` writes format version 3.
+- MCP tool surface is now thirteen tools (six memory, four document, three health).
 
 ## [0.2.0] - 2026-12-29
 
@@ -95,7 +123,8 @@ First public release: the **Memory** milestone.
   coding agent and model used (OpenCode + DeepSeek V4.1 Flash), toolchain versions,
   verification status and sources consulted.
 
-[Unreleased]: https://github.com/kerecsenszabo/lifemem/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/kerecsenszabo/lifemem/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/kerecsenszabo/lifemem/releases/tag/v0.3.0
 [0.2.0]: https://github.com/kerecsenszabo/lifemem/releases/tag/v0.2.0
 [0.1.1]: https://github.com/kerecsenszabo/lifemem/releases/tag/v0.1.1
 [0.1.0]: https://github.com/kerecsenszabo/lifemem/releases/tag/v0.1.0

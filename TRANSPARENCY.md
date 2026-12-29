@@ -48,7 +48,6 @@ Exact versions are pinned in [`uv.lock`](uv.lock).
 | Tests | pytest 9.2.0 |
 | Lint / format | Ruff 0.17.8 |
 | CI | GitHub Actions on `ubuntu-latest`: lint + privacy scan; tests on Python 3.12, 3.13 and 3.14; wheel build + smoke on 3.12 and 3.14; PyPI trusted publishing and MCP Registry OIDC publish workflows |
-| README demo image | Rich `Console.export_svg` via [`scripts/render_demo_svg.py`](scripts/render_demo_svg.py) |
 | Research (not bundled) | GitHub search API, GitHub raw READMEs, PyPI / npm registry APIs, DNS-over-HTTPS lookups, MCP Registry API, web docs listed below |
 
 No LLM SDK, HTTP client or telemetry library is a runtime dependency. v0.1.0 makes no network calls.

@@ -30,6 +30,8 @@ from lifemem.connect import (
 from lifemem.demo import run_demo, seed_demo
 from lifemem.documents import Documents
 from lifemem.export import export_markdown
+from lifemem.health import Health
+from lifemem.health_import import SUPPORTED_FORMATS, parse_file
 from lifemem.memory import Memory
 from lifemem.models import LifememError, format_value, validate_sensitivity
 from lifemem.privacy import ALL_SENSITIVITIES
@@ -254,6 +256,8 @@ def doctor() -> None:
                 content = memory.counts()
             with Documents() as documents:
                 doc_counts = documents.counts()
+            with Health() as health_store:
+                health_counts = health_store.counts()
             if integrity == "ok":
                 add(
                     "Database",
@@ -261,7 +265,10 @@ def doctor() -> None:
                     f"{content['active_facts']} active facts ({content['core_facts']} core), "
                     f"{content['events']} events, {content['notes']} notes, "
                     f"{doc_counts['documents']} documents "
-                    f"({doc_counts['document_versions']} versions)",
+                    f"({doc_counts['document_versions']} versions), "
+                    f"{health_counts['health_activities']} activities, "
+                    f"{health_counts['health_measurements']} measurements, "
+                    f"{health_counts['health_events']} health events",
                 )
             else:
                 add("Database", "fail", f"integrity check: {integrity}")
@@ -633,9 +640,13 @@ documents_app = typer.Typer(
 )
 career_app = typer.Typer(help="Import the CV, job descriptions and generated CV reports.")
 kb_app = typer.Typer(help="Client-facing knowledge-base access (respects the exposure policy).")
+health_app = typer.Typer(
+    help="Import and inspect health, activity, sleep and body data (local, provider-neutral)."
+)
 app.add_typer(documents_app, name="documents")
 app.add_typer(career_app, name="career")
 app.add_typer(kb_app, name="kb")
+app.add_typer(health_app, name="health")
 
 
 def _metadata_arg(raw: str | None) -> dict[str, Any] | None:
@@ -1318,6 +1329,366 @@ def career_register_artifact(
     )
 
 
+# -- health commands -----------------------------------------------------
+
+
+def _health_files(paths: list[Path]) -> list[Path]:
+    files: list[Path] = []
+    for raw in paths:
+        path = raw.expanduser()
+        if path.is_dir():
+            for candidate in sorted(path.rglob("*")):
+                if candidate.is_file() and candidate.suffix.lower() in {
+                    f".{fmt}" for fmt in SUPPORTED_FORMATS
+                } | {".tsv"}:
+                    files.append(candidate)
+        else:
+            files.append(path)
+    return files
+
+
+@health_app.command("import")
+def health_import(
+    paths: Annotated[
+        list[Path],
+        typer.Argument(help="Files (FIT, GPX, TCX, JSON, CSV/TSV) or directories of them."),
+    ],
+    source: Annotated[
+        str | None,
+        typer.Option("--source", help="Provider tag, e.g. garmin, strava, apple_health, import."),
+    ] = None,
+    format_: Annotated[
+        str | None,
+        typer.Option("--format", help="Force fit, gpx, tcx, json or csv (default: by extension)."),
+    ] = None,
+    sensitivity: Annotated[
+        str, typer.Option("--sensitivity", help="normal, private or health (default health).")
+    ] = "health",
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """Import activity, sleep, vitals and health-event files into local memory."""
+    if format_ is not None and format_.lower() not in SUPPORTED_FORMATS:
+        _fail(f"--format must be one of: {', '.join(SUPPORTED_FORMATS)}.")
+    try:
+        sensitivity = validate_sensitivity(sensitivity)
+        files = _health_files(paths)
+        if not files:
+            _fail("no supported files found.")
+        results: list[dict[str, Any]] = []
+        errors: list[dict[str, Any]] = []
+        with Health() as health:
+            for file_path in files:
+                try:
+                    parsed = parse_file(file_path, format_)
+                    resolved_source = source or parsed.source or "import"
+                    result = health.remember_records(
+                        activities=parsed.activities,
+                        measurements=parsed.measurements,
+                        events=parsed.events,
+                        source=resolved_source,
+                        sensitivity=sensitivity,
+                        strict=False,
+                    )
+                    item: dict[str, Any] = {
+                        "file": file_path.name,
+                        "source": resolved_source,
+                        "created": result["created"],
+                        "unchanged": result["unchanged"],
+                        "warnings": parsed.warnings,
+                    }
+                    if result.get("errors"):
+                        item["errors"] = result["errors"]
+                        for error in result["errors"]:
+                            errors.append(
+                                {
+                                    "file": file_path.name,
+                                    "code": error["code"],
+                                    "message": error["message"],
+                                }
+                            )
+                    results.append(item)
+                except LifememError as exc:
+                    errors.append(
+                        {"file": file_path.name, "code": exc.code, "message": exc.message}
+                    )
+    except LifememError as exc:
+        _fail(exc.message)
+    totals = {
+        "activities": sum(item["created"]["activities"] for item in results),
+        "measurements": sum(item["created"]["measurements"] for item in results),
+        "events": sum(item["created"]["events"] for item in results),
+        "unchanged": sum(item["unchanged"] for item in results),
+    }
+    payload = {"ok": not errors, "files": results, "totals": totals, "errors": errors}
+    if json_out:
+        _show(payload)
+    else:
+        console.print(
+            f"[green]Imported[/green] {totals['activities']} activities, "
+            f"{totals['measurements']} measurements, {totals['events']} health events "
+            f"from {len(results)} file(s) "
+            f"[dim]({totals['unchanged']} already present)[/dim]"
+        )
+        for item in results:
+            for warning in item["warnings"]:
+                console.print(f"  [yellow]{item['file']}[/yellow]: {warning}")
+        for error in errors:
+            err_console.print(f"  [red]{error['file']}[/red]: {error['message']}")
+    if errors:
+        raise typer.Exit(1)
+
+
+@health_app.command("activities")
+def health_activities(
+    activity_type: Annotated[
+        str | None, typer.Option("--type", help="Filter by activity type, e.g. run.")
+    ] = None,
+    since: Annotated[str | None, typer.Option("--since", help="ISO date or timestamp.")] = None,
+    until: Annotated[str | None, typer.Option("--until", help="ISO date or timestamp.")] = None,
+    source: Annotated[str | None, typer.Option("--source", help="Filter by provider tag.")] = None,
+    limit: Annotated[int, typer.Option("--limit", min=1, max=200, help="Maximum rows.")] = 50,
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """List remembered activities (owner view: all sensitivities)."""
+    try:
+        with Health() as health:
+            result = health.recall(
+                kinds=["activity"],
+                start=since,
+                end=until,
+                activity_type=activity_type,
+                source=source,
+                limit=limit,
+                expose=ALL_SENSITIVITIES,
+            )
+    except LifememError as exc:
+        _fail(exc.message)
+    if json_out:
+        _show(result)
+        return
+    activities = result["activities"]
+    if not activities:
+        console.print("No activities remembered yet.")
+        return
+    table = Table(title=f"Activities · {len(activities)}", show_lines=False)
+    table.add_column("Date", style="bold")
+    table.add_column("Type")
+    table.add_column("Title")
+    table.add_column("Duration", justify="right")
+    table.add_column("Distance", justify="right")
+    table.add_column("HR", justify="right")
+    table.add_column("Source")
+    table.add_column("ID", style="dim")
+    for row in activities:
+        duration = f"{row['duration_s'] / 60:.1f} min" if row["duration_s"] is not None else "—"
+        distance = f"{row['distance_m'] / 1000:.2f} km" if row["distance_m"] is not None else "—"
+        hr = f"{row['avg_hr']:.0f}" if row["avg_hr"] is not None else "—"
+        table.add_row(
+            str(row["started_at"])[:10],
+            row["type"],
+            row["title"] or "—",
+            duration,
+            distance,
+            hr,
+            row["source"],
+            row["id"],
+        )
+    console.print(table)
+
+
+@health_app.command("measurements")
+def health_measurements(
+    kind: Annotated[str | None, typer.Option("--kind", help="Filter by measurement kind.")] = None,
+    since: Annotated[str | None, typer.Option("--since", help="ISO date or timestamp.")] = None,
+    until: Annotated[str | None, typer.Option("--until", help="ISO date or timestamp.")] = None,
+    source: Annotated[str | None, typer.Option("--source", help="Filter by provider tag.")] = None,
+    limit: Annotated[int, typer.Option("--limit", min=1, max=200, help="Maximum rows.")] = 50,
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """List remembered measurements such as sleep, HRV, resting HR or weight."""
+    try:
+        with Health() as health:
+            result = health.recall(
+                kinds=["measurement"],
+                start=since,
+                end=until,
+                measurement_kind=kind,
+                source=source,
+                limit=limit,
+                expose=ALL_SENSITIVITIES,
+            )
+    except LifememError as exc:
+        _fail(exc.message)
+    if json_out:
+        _show(result)
+        return
+    measurements = result["measurements"]
+    if not measurements:
+        console.print("No measurements remembered yet.")
+        return
+    table = Table(title=f"Measurements · {len(measurements)}", show_lines=False)
+    table.add_column("Date", style="bold")
+    table.add_column("Kind")
+    table.add_column("Value", justify="right")
+    table.add_column("Unit")
+    table.add_column("Source")
+    table.add_column("ID", style="dim")
+    for row in measurements:
+        table.add_row(
+            str(row["measured_at"])[:10],
+            row["kind"],
+            f"{row['value']:g}",
+            row["unit"] or "—",
+            row["source"],
+            row["id"],
+        )
+    console.print(table)
+
+
+@health_app.command("events")
+def health_events(
+    kind: Annotated[str | None, typer.Option("--kind", help="Filter by event kind.")] = None,
+    since: Annotated[str | None, typer.Option("--since", help="ISO date or timestamp.")] = None,
+    until: Annotated[str | None, typer.Option("--until", help="ISO date or timestamp.")] = None,
+    source: Annotated[str | None, typer.Option("--source", help="Filter by provider tag.")] = None,
+    limit: Annotated[int, typer.Option("--limit", min=1, max=200, help="Maximum rows.")] = 50,
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """List remembered health events (illness, injury, medication, appointment...)."""
+    try:
+        with Health() as health:
+            result = health.recall(
+                kinds=["event"],
+                start=since,
+                end=until,
+                event_kind=kind,
+                source=source,
+                limit=limit,
+                expose=ALL_SENSITIVITIES,
+            )
+    except LifememError as exc:
+        _fail(exc.message)
+    if json_out:
+        _show(result)
+        return
+    events = result["events"]
+    if not events:
+        console.print("No health events remembered yet.")
+        return
+    table = Table(title=f"Health events · {len(events)}", show_lines=False)
+    table.add_column("Date", style="bold")
+    table.add_column("Kind")
+    table.add_column("Title")
+    table.add_column("Source")
+    table.add_column("ID", style="dim")
+    for row in events:
+        table.add_row(
+            str(row["occurred_at"])[:10],
+            row["kind"],
+            row["title"],
+            row["source"],
+            row["id"],
+        )
+    console.print(table)
+
+
+@health_app.command("summary")
+def health_summary_cmd(
+    since: Annotated[str | None, typer.Option("--since", help="ISO date or timestamp.")] = None,
+    until: Annotated[str | None, typer.Option("--until", help="ISO date or timestamp.")] = None,
+    json_out: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
+) -> None:
+    """Show deterministic aggregates over remembered health data (owner view)."""
+    try:
+        with Health() as health:
+            result = health.summary(since=since, until=until, expose=ALL_SENSITIVITIES)
+    except LifememError as exc:
+        _fail(exc.message)
+    if json_out:
+        _show(result)
+        return
+    activities = result["activities"]
+    console.print(
+        f"[bold]Health summary[/bold] · {activities['count']} activities · "
+        f"{result['events']['count']} health events"
+    )
+    if activities["by_type"]:
+        table = Table(title="Activities by type", show_lines=False)
+        table.add_column("Type", style="bold")
+        table.add_column("Count", justify="right")
+        table.add_column("Duration (min)", justify="right")
+        table.add_column("Distance (km)", justify="right")
+        table.add_column("Elevation (m)", justify="right")
+        for name, values in activities["by_type"].items():
+            table.add_row(
+                name,
+                str(values["count"]),
+                f"{values['duration_s'] / 60:.1f}",
+                f"{values['distance_m'] / 1000:.2f}",
+                f"{values['elevation_gain_m']:.0f}",
+            )
+        console.print(table)
+    if result["measurements"]:
+        table = Table(title="Measurements", show_lines=False)
+        table.add_column("Kind", style="bold")
+        table.add_column("Count", justify="right")
+        table.add_column("Average", justify="right")
+        table.add_column("Min", justify="right")
+        table.add_column("Max", justify="right")
+        table.add_column("Latest", justify="right")
+        table.add_column("Unit")
+        for name, values in result["measurements"].items():
+            table.add_row(
+                name,
+                str(values["count"]),
+                f"{values['average']:g}",
+                f"{values['min']:g}",
+                f"{values['max']:g}",
+                f"{values['latest']['value']:g}",
+                values["unit"] or "—",
+            )
+        console.print(table)
+    sleep = result["cross_domain"].get("sleep_vs_activity")
+    if sleep:
+        on_days = sleep["on_activity_days"]
+        rest_days = sleep["on_rest_days"]
+        console.print(
+            f"  Sleep ({sleep['measurement_kind']}): "
+            f"{on_days['days']} activity day(s) avg {on_days['average']}, "
+            f"{rest_days['days']} rest day(s) avg {rest_days['average']}"
+        )
+
+
+@health_app.command("purge")
+def health_purge(
+    record_id: Annotated[
+        str | None, typer.Argument(help="Health record id (ha_…, hm_… or hx_…).")
+    ] = None,
+    all_: Annotated[bool, typer.Option("--all", help="Hard-delete all health records.")] = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Confirm the irreversible hard delete.")
+    ] = False,
+) -> None:
+    """Hard-delete one health record or all health records (irreversible)."""
+    if not yes:
+        _fail("purge is irreversible; re-run with --yes to confirm.")
+    if all_ and record_id is not None:
+        _fail("pass either a record id or --all, not both.")
+    if not all_ and record_id is None:
+        _fail("pass a record id or --all.")
+    try:
+        with Health() as health:
+            result = health.purge_all() if all_ else health.purge_record(record_id or "")
+    except LifememError as exc:
+        _fail(exc.message)
+    if all_:
+        deleted = ", ".join(f"{count} {name}" for name, count in result.items())
+        console.print(f"[red]Purged[/red] all health records: {deleted}")
+    else:
+        deleted = ", ".join(f"{count} {name}" for name, count in result["deleted"].items())
+        console.print(f"[red]Purged[/red] {result['scope']}: {deleted}")
+
+
 # -- data commands -------------------------------------------------------
 
 
@@ -1363,10 +1734,23 @@ def import_file(
     except LifememError as exc:
         _fail(exc.message)
     counts = result["imported"]
-    console.print(
+    message = (
         f"[green]Imported[/green] {counts['facts']} facts, {counts['events']} events, "
         f"{counts['notes']} notes"
     )
+    if counts.get("documents"):
+        message += f", {counts['documents']} documents"
+    if (
+        counts.get("health_activities")
+        or counts.get("health_measurements")
+        or counts.get("health_events")
+    ):
+        message += (
+            f", {counts.get('health_activities', 0)} activities, "
+            f"{counts.get('health_measurements', 0)} measurements, "
+            f"{counts.get('health_events', 0)} health events"
+        )
+    console.print(message)
 
 
 @app.command()
@@ -1399,6 +1783,8 @@ def privacy() -> None:
             report = memory.privacy_report()
         with Documents() as documents:
             document_counts = documents.privacy_counts()
+        with Health() as health:
+            health_counts = health.privacy_counts()
         dir_mode = oct(home.stat().st_mode & 0o777)
         db_mode = oct(config.db_path(home).stat().st_mode & 0o777)
     except (LifememError, OSError) as exc:
@@ -1415,15 +1801,18 @@ def privacy() -> None:
     table.add_column("Events", justify="right")
     table.add_column("Notes", justify="right")
     table.add_column("Documents", justify="right")
+    table.add_column("Health", justify="right")
     table.add_column("AI can see")
     for name in ("normal", "private", "health"):
         shown = "[green]yes[/green]" if name in report["exposed_to_ai"] else "[yellow]no[/yellow]"
+        health_total = sum(counts[name] for counts in health_counts.values())
         table.add_row(
             name,
             str(report["content"]["facts"][name]),
             str(report["content"]["events"][name]),
             str(report["content"]["notes"][name]),
             str(document_counts[name]),
+            str(health_total),
             shown,
         )
     console.print(table)
@@ -1445,13 +1834,15 @@ def stats() -> None:
             snapshot = memory.stats_snapshot()
         with Documents() as documents:
             document_counts = documents.counts()
+        with Health() as health:
+            health_counts = health.counts()
     except LifememError as exc:
         _fail(exc.message)
     console.print(f"[bold]Lifemem stats[/bold] · {snapshot['home']}")
     content = Table(box=None, show_header=True, pad_edge=False)
     content.add_column("Content")
     content.add_column("Count", justify="right")
-    for name, value in {**snapshot["content"], **document_counts}.items():
+    for name, value in {**snapshot["content"], **document_counts, **health_counts}.items():
         content.add_row(name.replace("_", " "), str(value))
     console.print(content)
     if snapshot["calls"]:

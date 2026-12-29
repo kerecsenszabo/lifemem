@@ -1,6 +1,6 @@
 [project]
 name = "lifemem"
-version = "0.2.0"
+version = "0.3.0"
 description = "Your life, remembered by any AI. An open-source MCP server for persistent, evidence-cited personal memory."
 readme = "README.md"
 requires-python = ">=3.12"

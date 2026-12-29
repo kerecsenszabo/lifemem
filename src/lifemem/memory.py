@@ -17,6 +17,7 @@ from typing import Any
 
 from lifemem import config
 from lifemem.documents import Documents
+from lifemem.health import Health
 from lifemem.models import (
     EVENT_TYPE_RE,
     MAX_BODY_CHARS,
@@ -811,6 +812,8 @@ class Memory:
         notes = [dict(row) for row in self._conn.execute("SELECT * FROM notes ORDER BY created_at")]
         with Documents(self.home) as documents:
             document_data = documents.export_data()
+        with Health(self.home) as health:
+            health_data = health.export_data()
         return {
             "format": "lifemem-export",
             "version": SCHEMA_VERSION,
@@ -819,6 +822,7 @@ class Memory:
             "events": events,
             "notes": notes,
             **document_data,
+            **health_data,
         }
 
     def import_data(self, data: Any) -> dict[str, Any]:
@@ -827,10 +831,10 @@ class Memory:
                 "invalid_argument", "not a Lifemem export file (missing format marker)."
             )
         version = data.get("version")
-        if version not in (1, SCHEMA_VERSION):
+        if version not in (1, 2, SCHEMA_VERSION):
             raise LifememError(
                 "invalid_argument",
-                f"unsupported export version {version!r}; expected 1 or {SCHEMA_VERSION}.",
+                f"unsupported export version {version!r}; expected 1, 2 or {SCHEMA_VERSION}.",
             )
         counts = {"facts": 0, "events": 0, "notes": 0}
         with self._tx() as conn:
@@ -852,9 +856,12 @@ class Memory:
                         list(row.values()),
                     )
                     counts[section] += max(cursor.rowcount, 0)
-        if version == SCHEMA_VERSION:
+        if version >= 2:
             with Documents(self.home) as documents:
                 counts.update(documents.import_data(data))
+        if version >= 3:
+            with Health(self.home) as health:
+                counts.update(health.import_data(data))
         self._refresh_profile_file()
         return {"ok": True, "imported": counts}
 
@@ -878,6 +885,8 @@ class Memory:
         if key is None:
             with Documents(self.home) as documents:
                 result["deleted"].update(documents.purge_all())
+            with Health(self.home) as health:
+                result["deleted"].update(health.purge_all())
         self._refresh_profile_file()
         return result
 
@@ -916,17 +925,26 @@ class Memory:
         facts = breakdown("facts", "WHERE status = 'active'")
         events = breakdown("events")
         notes = breakdown("notes")
+        health = {
+            "activities": breakdown("health_activities"),
+            "measurements": breakdown("health_measurements"),
+            "events": breakdown("health_events"),
+        }
 
         def withheld(counts: dict[str, int]) -> int:
             return sum(count for name, count in counts.items() if name not in exposed)
+
+        total_withheld = withheld(facts) + withheld(events) + withheld(notes)
+        for table in health.values():
+            total_withheld += withheld(table)
 
         return {
             "ok": True,
             "policy_env": ENV_EXPOSE,
             "exposed_to_ai": sorted(exposed),
-            "withheld_from_ai": withheld(facts) + withheld(events) + withheld(notes),
+            "withheld_from_ai": total_withheld,
             "description": exposure_description(exposed),
-            "content": {"facts": facts, "events": events, "notes": notes},
+            "content": {"facts": facts, "events": events, "notes": notes, "health": health},
         }
 
 

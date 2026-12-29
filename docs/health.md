@@ -1,6 +1,6 @@
 # Health documents (v0.5 roadmap)
 
-> **Status:** design sketch for **v0.5**, after v0.2 Career, v0.3 Training and v0.4 Anywhere.
+> **Status:** design sketch for **v0.5**, after v0.2 Career, v0.3 Health data and v0.4 Anywhere. Structured health/activity/sleep data shipped in v0.3 — see [health-data.md](health-data.md); this page covers the doctor-PDF/document layer.
 > Nothing on this page is implemented yet. It records *what* we want to build, the privacy rules that come first, and how we will know each phase works.
 
 ## Why

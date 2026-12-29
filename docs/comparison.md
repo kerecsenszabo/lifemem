@@ -13,7 +13,7 @@ Lifemem sits in the "persistent memory for AI" space, which already has good ope
 | Dated life timeline (events) | ✅ | ❌ | ❌ | ❌ | raw activities | metrics | habits |
 | Notes / documents | notes (v0.1); documents in v0.2 | ✅ knowledge graph | code-focused | ✅ | ❌ | health exports | reflections |
 | Career: CV, job descriptions, applications | v0.2 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Training: Garmin Personal API, running analytics | v0.3 | ❌ | ❌ | ❌ | live data only | analytics from exports | ❌ |
+| Health & activity: generic activities, sleep, vitals, health events; FIT/GPX/TCX/JSON/CSV import; aggregates | v0.3 | ❌ | ❌ | ❌ | live data only | analytics from exports | ❌ |
 | Health documents: doctor PDFs, OCR, categorise, reminders, lab trends | v0.5 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Deterministic analytics | v0.3 | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ |
 | Local-only, no network | ✅ | ✅ (cloud optional) | ✅ | partial | varies | ✅ | ✅ |
@@ -28,7 +28,7 @@ Its distinguishing pieces are:
 2. **Temporal facts** — `remember` supersedes with validity intervals; `recall(as_of=…)` answers historical questions.
 3. **A dated timeline of events** and **notes**, searchable together with facts.
 4. **Citations by id** so answers can point at the memory they used.
-5. **Domain adapters on the roadmap** (career in v0.2, Garmin training in v0.3, health documents in v0.5 — see [health.md](health.md)) that feed the same timeline and profile.
+5. **Domain memory layers** feeding the same timeline and profile: career and documents (v0.2), provider-neutral health/activity data with deterministic analytics (v0.3 — see [health-data.md](health-data.md)), health documents on the roadmap (v0.5 — see [health.md](health.md)). It sits beside source MCPs such as Garmin and Strava rather than replacing them.
 
 ## When you should use something else
 

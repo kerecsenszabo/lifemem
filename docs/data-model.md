@@ -3,9 +3,9 @@
 Everything Lifemem knows lives in one SQLite database: `~/.lifemem/lifemem.db` (override the directory with `LIFEMEM_HOME`). Next to it, `profile.md` is a generated Markdown mirror of the core profile — read it, don't edit it.
 
 - Directory mode `0700`, database mode `0600`; original document blobs live in `~/.lifemem/documents/` (`0700` directory, `0600` files)
-- Journal mode WAL, `PRAGMA user_version` carries the schema version (currently `2`)
+- Journal mode WAL, `PRAGMA user_version` carries the schema version (currently `3`)
 - All timestamps are ISO-8601 UTC with microsecond precision (`2026-12-28T15:04:05.928702Z`), so string comparison is chronological
-- IDs are sortable: `<prefix>_<YYYYMMDDTHHMMSS>_<6 random hex>` (`f_…` fact, `ev_…` event, `n_…` note, `d_…` document, `dv_…` document version)
+- IDs are sortable: `<prefix>_<YYYYMMDDTHHMMSS>_<6 random hex>` (`f_…` fact, `ev_…` event, `n_…` note, `d_…` document, `dv_…` document version, `ha_…` health activity, `hm_…` health measurement, `hx_…` health event)
 
 ## Tables
 
@@ -85,9 +85,28 @@ FTS5 table (`unicode61 remove_diacritics 2`) over current-version page text and 
 
 Owner-local tracked files: `path`, `document_id`, `kind`, `metadata`, `last_hash`, `last_synced_at`. Paths are never returned by MCP. `lifemem documents sync` re-reads a track, compares `content_hash`, and creates a version only when content changed.
 
+### `health_activities`
+
+One row per workout/activity: `id`, `type`, `title`, `started_at`, `ended_at`, `duration_s`, `distance_m`, `elevation_gain_m`, `avg_hr`, `max_hr`, `calories`, `avg_cadence`, `avg_power_w`, `metrics` JSON, `notes`, `source`, `external_id`, `fingerprint` (unique), `sensitivity` (default `health`), `recorded_at`. Indexed by time, type and sensitivity.
+
+### `health_measurements`
+
+Numeric time series: `id`, `kind` (open vocabulary, e.g. `sleep_duration_min`, `resting_hr`, `hrv_ms`, `weight_kg`), `measured_at`, `value`, `unit`, `metadata` JSON, `source`, `external_id`, `fingerprint` (unique), `sensitivity` (default `health`), `recorded_at`. Indexed by `(kind, measured_at)` and sensitivity.
+
+### `health_events`
+
+Point-in-time health context: `id`, `kind` (`illness`, `injury`, `medication`, `appointment`, …), `title`, `occurred_at`, `details` JSON, `source`, `external_id`, `fingerprint` (unique), `sensitivity` (default `health`), `recorded_at`.
+
+### Health invariants
+
+- The fingerprint is `sha256(source + external_id)` when a provider id is present, otherwise a hash of the canonical record content. Inserts use `INSERT OR IGNORE`, so duplicate imports and repeated `remember_health()` calls are no-ops.
+- `source` is a short lowercase provider tag (`garmin`, `strava`, `apple_health`, `manual`, `import`, …).
+- Every health record defaults to `health` sensitivity; AI reads filter by the exposure allowlist exactly like facts, events, notes and documents.
+- Raw source files (FIT/GPX/TCX) are parsed locally and not archived; only normalized records are stored.
+
 ### `stats`
 
-Local counters (`tool.get_profile`, `tool.remember`, …) used by `lifemem stats`. They never leave the machine.
+Local counters (`tool.get_profile`, `tool.remember`, `tool.remember_health`, …) used by `lifemem stats`. They never leave the machine.
 
 ## Search behaviour
 
@@ -99,10 +118,10 @@ Local counters (`tool.get_profile`, `tool.remember`, …) used by `lifemem stats
 
 ## Export, import and deletion
 
-- `lifemem export` → JSON `{format: "lifemem-export", version: 2, exported_at, facts, events, notes, documents, document_versions, document_pages, document_blobs}` or Markdown (`--format md`) for reading. `document_blobs` holds base64 original bytes keyed by SHA-256.
-- `lifemem import FILE` inserts rows by id with `INSERT OR IGNORE`, so importing the same file twice is a no-op and existing data is never overwritten. Version 1 exports (memory only) remain importable. Restores history and document blobs.
-- `lifemem forget KEY` retracts (soft). `lifemem purge --key KEY --yes` hard-deletes every row for that key and its search entries. `lifemem purge --yes` empties facts, events, notes, documents, versions, pages and unreferenced blobs. `lifemem init --force` does the same before reseeding.
-- `lifemem documents purge DOCUMENT_ID --yes` hard-deletes one document, its versions, pages, tracked sources and unreferenced blobs.
+- `lifemem export` → JSON `{format: "lifemem-export", version: 3, exported_at, facts, events, notes, documents, document_versions, document_pages, document_blobs, health_activities, health_measurements, health_events}` or Markdown (`--format md`) for reading. `document_blobs` holds base64 original bytes keyed by SHA-256.
+- `lifemem import FILE` inserts rows by id with `INSERT OR IGNORE`, so importing the same file twice is a no-op and existing data is never overwritten. Version 1 (memory only) and version 2 (memory + documents) exports remain importable. Restores history, documents and health records.
+- `lifemem forget KEY` retracts (soft). `lifemem purge --key KEY --yes` hard-deletes every row for that key and its search entries. `lifemem purge --yes` empties facts, events, notes, documents, versions, pages, health records and unreferenced blobs. `lifemem init --force` does the same before reseeding.
+- `lifemem documents purge DOCUMENT_ID --yes` hard-deletes one document, its versions, pages, tracked sources and unreferenced blobs. `lifemem health purge ID --yes` hard-deletes one health record and `lifemem health purge --all --yes` clears the health tables.
 
 ## Storage example
 

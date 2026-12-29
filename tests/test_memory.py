@@ -389,7 +389,7 @@ def test_export_import_round_trip_is_lossless_and_idempotent(tmp_path, memory, h
     assert first["status"] == "updated"
     exported = memory.export_data()
     assert exported["format"] == "lifemem-export"
-    assert exported["version"] == 2
+    assert exported["version"] == 3
 
     target_home = tmp_path / "restored"
     with Memory(target_home) as restored:
@@ -401,6 +401,9 @@ def test_export_import_round_trip_is_lossless_and_idempotent(tmp_path, memory, h
             "documents": 0,
             "document_versions": 0,
             "document_pages": 0,
+            "health_activities": 0,
+            "health_measurements": 0,
+            "health_events": 0,
         }
         assert restored.get_profile()["facts"][0]["value"] == "Garmin Forerunner 975"
         assert restored.recall("Northwind")["hits"][0]["type"] == "event"
@@ -413,6 +416,9 @@ def test_export_import_round_trip_is_lossless_and_idempotent(tmp_path, memory, h
             "documents": 0,
             "document_versions": 0,
             "document_pages": 0,
+            "health_activities": 0,
+            "health_measurements": 0,
+            "health_events": 0,
         }
         with pytest.raises(LifememError) as excinfo:
             restored.import_data({"format": "something-else"})
@@ -435,6 +441,9 @@ def test_purge_removes_one_key_or_everything(memory):
         "documents": 0,
         "document_versions": 0,
         "document_pages": 0,
+        "health_activities": 0,
+        "health_measurements": 0,
+        "health_events": 0,
     }
     assert memory.counts() == {
         "active_facts": 0,

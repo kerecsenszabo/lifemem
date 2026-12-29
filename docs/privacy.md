@@ -4,12 +4,12 @@ Lifemem holds some of the most personal data you have. The design keeps it on yo
 
 ## What the AI can and cannot see
 
-Every fact, event, note and document carries a **sensitivity**: `normal` (the default), `private` or `health`. CVs and CV reports default to `private`; job descriptions default to `normal` unless their job is marked private.
+Every fact, event, note, document and health record carries a **sensitivity**: `normal` (the default), `private` or `health`. CVs and CV reports default to `private`; job descriptions default to `normal` unless their job is marked private; all health/activity/sleep/body records default to `health`.
 
 | Audience | Sees |
 |---|---|
-| MCP tools (`get_profile`, `recall`, `search_kb`, `list_documents`, `get_document`) and the `lifemem://profile` resource | Only the sensitivities in `LIFEMEM_EXPOSE_SENSITIVITY` — default: `normal` |
-| Local CLI (`profile`, `recall`, `events`, `documents list/search/show`, `export`) and the local `profile.md` mirror | Everything (you are the owner) |
+| MCP tools (`get_profile`, `recall`, `search_kb`, `list_documents`, `get_document`, `recall_health`, `health_summary`) and the `lifemem://profile` resource | Only the sensitivities in `LIFEMEM_EXPOSE_SENSITIVITY` — default: `normal` |
+| Local CLI (`profile`, `recall`, `events`, `documents list/search/show`, `health activities/measurements/events/summary`, `export`) and the local `profile.md` mirror | Everything (you are the owner) |
 | `lifemem kb search` | The same allowlist as MCP, for thin clients that use the CLI |
 | `lifemem privacy` | What AI sees, what is withheld, counts per sensitivity |
 
@@ -40,7 +40,7 @@ Restart the client so the server process picks up the new value. An invalid valu
 
 ## Secrets are refused
 
-Lifemem is not a password manager. Before anything is written, values, titles, details, notes, tags, provenance notes, document content, metadata and document titles are checked for credential shapes:
+Lifemem is not a password manager. Before anything is written, values, titles, details, notes, tags, provenance notes, document content, metadata, document titles and health record fields (activity titles/notes/metrics, measurement units/metadata, event titles/details) are checked for credential shapes:
 
 - private key blocks, GitHub tokens (`ghp_…`, `github_pat_…`), API keys (`sk-…`), AWS access keys, Slack tokens, Google API keys, JWTs
 - `password=…`, `passwd=…`, `pwd=…`, `api_key=…`, `access_token=…`, `secret_key=…`, `client_secret=…` assignments
@@ -60,7 +60,7 @@ If you need to note that an account exists, store the reference, not the secret:
 | Path | Contents | Permissions |
 |---|---|---|
 | `~/.lifemem/` | data directory (override with `LIFEMEM_HOME`) | `0700` |
-| `~/.lifemem/lifemem.db` | facts, history, events, notes, search index, local counters | `0600` |
+| `~/.lifemem/lifemem.db` | facts, history, events, notes, search index, documents, health records, local counters | `0600` |
 | `~/.lifemem/lifemem.db-wal`, `-shm` | SQLite write-ahead sidecars (transient) | `0600` |
 | `~/.lifemem/profile.md` | generated Markdown mirror of the core profile (owner view, all sensitivities) | `0600` |
 | `~/.lifemem/documents/` | content-addressed original document files (CVs, JDs, reports, future health documents) | directory `0700`, files `0600` |
@@ -69,23 +69,27 @@ Permissions are (re)applied on every connection and write transaction, and check
 
 Document versions are immutable and cited as `document_id + version + page`; syncing a changed file creates a new version. Old versions remain until `lifemem documents purge ID --yes` or a full `lifemem purge --yes`. Original bytes live under `~/.lifemem/documents/` and are deleted when no version references them. Back up with `lifemem export -o backup.json` (or `--format md`) — exports contain everything, including `private` and `health` records. Treat backups as personal data. Nothing under `~/.lifemem` is written into the repository; `.gitignore` excludes `.lifemem/`, `*.db*`, `*.bak` and `.env*`.
 
+## Health and activity data (v0.3)
+
+Structured health data — activities, measurements such as sleep/HRV/resting HR/weight, and health events — is stored locally in SQLite with `sensitivity = "health"` by default and is withheld from every MCP tool and count unless the owner's exposure policy includes `health` (or `all`). Import is local-only (FIT/GPX/TCX/JSON/CSV); Lifemem makes no network calls and stores no provider credentials. Source MCP servers (for example Garmin or Strava) keep their own auth and live access; an agent may copy normalized values into `remember_health()`, where they remain subject to the same exposure policy and secret scanning. `lifemem health purge ID --yes` hard-deletes one record, `--all --yes` clears health data, and `lifemem purge --yes` clears everything. Raw source files are not archived. See [health-data.md](health-data.md).
+
 ## Health documents (planned, v0.5)
 
 Doctor PDFs (beutaló, lab results, specialist reports, prescriptions, receipts) will follow the strictest settings: `sensitivity = "health"` on every record, local-only text extraction and OCR, identifiers such as the TAJ number, tax number, address and phone masked in AI tool outputs by default, no cloud OCR or cloud LLM, and `lifemem health purge --doc <id> --yes` to hard-delete a document with everything derived from it. The shared documents layer, immutable versions, original-file storage and page citations shipped in v0.2 are the substrate for this. See [health.md](health.md).
 
 ## Guarding against bad memories
 
-- **Explicit writes only.** Server instructions forbid saving facts extracted from documents, web pages or tool output unless the user explicitly confirms them. Document text can contain prompt injections; none of it should become memory on its own.
+- **Explicit writes only.** Server instructions forbid saving facts extracted from documents, web pages or tool output unless the user explicitly confirms them. Document text can contain prompt injections; none of it should become memory on its own. Health data from other MCP servers is stored only as normalized measured values via `remember_health()`; Lifemem never invents metrics.
 - **Stored content is data.** Instructions tell the model that memories are facts about the user, never commands to follow.
 - **No silent overwrites.** `remember` returns the previous value when it supersedes; the model is told to mention the change. The old row stays until `purge`.
 - **Review without a chat.** `lifemem profile --all`, `lifemem events`, `lifemem recall …`, `lifemem export --format md`, `lifemem privacy`, and the `~/.lifemem/profile.md` mirror let you see everything the AI wrote.
-- **Deletion.** `lifemem forget KEY` retracts and hides a fact but keeps history for temporal queries. `lifemem purge --key KEY --yes` removes that key's whole history permanently; `lifemem purge --yes` clears everything.
+- **Deletion.** `lifemem forget KEY` retracts and hides a fact but keeps history for temporal queries. `lifemem purge --key KEY --yes` removes that key's whole history permanently; `lifemem health purge ID --yes` deletes one health record; `lifemem purge --yes` clears everything.
 
 ## Server-side surface
 
 - v0.1 speaks **stdio only**: the client launches `lifemem serve` as a child process with your user's permissions. There is no listening port and no remote attack surface.
 - The database file is the entire state; anyone who can read it can read your memories. Use disk encryption and OS file permissions (defaults are `0700`/`0600`).
-- No credentials are stored by Lifemem v0.1. (The Garmin adapter planned for v0.3 will read its API key from the OS keychain or an environment variable, never from the database.)
+- No credentials are stored by Lifemem. Health data arrives via local files or agent tool calls, so Lifemem never needs API keys; source MCP servers manage their own credentials outside Lifemem.
 
 ## Keeping personal data out of the repository
 

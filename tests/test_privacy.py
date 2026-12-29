@@ -223,10 +223,16 @@ def test_privacy_report_counts_by_sensitivity(memory, monkeypatch):
     assert report["policy_env"] == ENV_EXPOSE
     assert report["exposed_to_ai"] == ["normal"]
     assert report["withheld_from_ai"] == 4  # health fact, private fact, health event, health note
+    empty = {"normal": 0, "private": 0, "health": 0}
     assert report["content"] == {
         "facts": {"normal": 2, "private": 1, "health": 1},
         "events": {"normal": 1, "private": 0, "health": 1},
         "notes": {"normal": 1, "private": 0, "health": 1},
+        "health": {
+            "activities": empty,
+            "measurements": empty,
+            "events": empty,
+        },
     }
     monkeypatch.setenv(ENV_EXPOSE, "all")
     assert memory.privacy_report()["withheld_from_ai"] == 0

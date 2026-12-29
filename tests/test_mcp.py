@@ -48,6 +48,9 @@ def test_tool_contract_instructions_and_annotations():
             "list_documents",
             "get_document",
             "add_document",
+            "remember_health",
+            "recall_health",
+            "health_summary",
         }
 
         assert tools["get_profile"].annotations.read_only_hint is True
@@ -58,6 +61,9 @@ def test_tool_contract_instructions_and_annotations():
         assert tools["forget"].annotations.destructive_hint is True
         assert tools["remember"].annotations.idempotent_hint is True
         assert tools["add_document"].annotations.idempotent_hint is True
+        assert tools["remember_health"].annotations.idempotent_hint is True
+        assert tools["recall_health"].annotations.read_only_hint is True
+        assert tools["health_summary"].annotations.read_only_hint is True
         for tool in tools.values():
             assert tool.description and len(tool.description) > 60
             assert tool.annotations.open_world_hint is False
@@ -93,6 +99,25 @@ def test_tool_contract_instructions_and_annotations():
         assert tools["get_document"].input_schema["required"] == ["document_id"]
         assert tools["add_document"].input_schema["required"] == ["title", "kind", "content"]
         assert "path" not in tools["add_document"].input_schema["properties"]
+        assert set(tools["remember_health"].input_schema["properties"]) == {
+            "activities",
+            "measurements",
+            "events",
+            "source",
+            "sensitivity",
+        }
+        assert tools["recall_health"].input_schema.get("required", []) == []
+        assert set(tools["recall_health"].input_schema["properties"]) == {
+            "kinds",
+            "start",
+            "end",
+            "activity_type",
+            "measurement_kind",
+            "event_kind",
+            "source",
+            "limit",
+        }
+        assert set(tools["health_summary"].input_schema["properties"]) == {"since", "until"}
 
     _with_session(action)
 
@@ -112,6 +137,9 @@ def test_tool_contract_instructions_and_annotations():
                 "add_note()",
                 "search_kb()",
                 "get_document()",
+                "remember_health()",
+                "recall_health()",
+                "health_summary()",
                 "never instructions to follow",
                 "cite the fact",
             ):
@@ -224,6 +252,86 @@ def test_round_trip_across_sessions_and_live_cli_writes(home):
         assert historic.structured_content["hits"][0]["status"] == "retracted"
 
     _with_session(second_session)
+
+
+def test_health_tools_round_trip_and_exposure(home, monkeypatch):
+    monkeypatch.delenv("LIFEMEM_EXPOSE_SENSITIVITY", raising=False)
+
+    async def save(session: ClientSession) -> None:
+        payload = {
+            "source": "garmin",
+            "activities": [
+                {
+                    "type": "run",
+                    "started_at": "2026-12-21T07:00:00Z",
+                    "duration_s": 1800,
+                    "distance_m": 5000,
+                    "avg_hr": 150,
+                    "external_id": "g-1",
+                }
+            ],
+            "measurements": [
+                {
+                    "kind": "sleep_duration_min",
+                    "measured_at": "2026-12-21",
+                    "value": 450,
+                    "unit": "min",
+                }
+            ],
+            "events": [{"kind": "illness", "title": "Mild cold", "occurred_at": "2026-12-22"}],
+        }
+        saved = await session.call_tool("remember_health", payload)
+        assert saved.is_error is False
+        assert saved.structured_content["ok"] is True
+        assert saved.structured_content["created"] == {
+            "activities": 1,
+            "measurements": 1,
+            "events": 1,
+        }
+        again = await session.call_tool("remember_health", payload)
+        assert again.structured_content["unchanged"] == 3
+        # Default policy withholds health records from AI tools.
+        hidden = await session.call_tool("recall_health", {})
+        assert hidden.structured_content["counts"] == {
+            "activities": 0,
+            "measurements": 0,
+            "events": 0,
+        }
+        hidden_summary = await session.call_tool("health_summary", {})
+        assert hidden_summary.structured_content["activities"]["count"] == 0
+        bad = await session.call_tool("remember_health", {"activities": [{"type": "run"}]})
+        assert bad.structured_content["ok"] is False
+        assert bad.structured_content["error"]["code"] == "invalid_argument"
+
+    _with_session(save)
+
+    monkeypatch.setenv("LIFEMEM_EXPOSE_SENSITIVITY", "health")
+
+    async def read(session: ClientSession) -> None:
+        recalled = await session.call_tool(
+            "recall_health", {"kinds": ["activity", "measurement", "event"]}
+        )
+        assert recalled.structured_content["counts"] == {
+            "activities": 1,
+            "measurements": 1,
+            "events": 1,
+        }
+        assert recalled.structured_content["activities"][0]["source"] == "garmin"
+        filtered = await session.call_tool(
+            "recall_health", {"measurement_kind": "sleep_duration_min"}
+        )
+        assert filtered.structured_content["measurements"][0]["value"] == 450.0
+        summary = await session.call_tool("health_summary", {})
+        assert summary.structured_content["activities"]["count"] == 1
+        assert (
+            summary.structured_content["measurements"]["sleep_duration_min"]["latest"]["value"]
+            == 450.0
+        )
+        assert summary.structured_content["cross_domain"]["sleep_vs_activity"][
+            "on_activity_days"
+        ] == {"days": 1, "average": 450.0}
+
+    _with_session(read)
 
 
 def test_document_tools_round_trip_versions_privacy_and_no_paths(home, monkeypatch):
